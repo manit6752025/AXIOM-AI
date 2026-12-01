@@ -124,9 +124,14 @@ records and 4 MB. Deleting a report never changes its dataset.
 Agents can call `axiom_evaluation_preflight` on JSONL files under the MCP
 workspace's `data/` directory before preparing a saved evaluation. It uses the
 same prediction/reference fields, optional split, and bounded scan limits as
-`axiom_evaluation_run`. It returns aggregate metrics, confidence intervals,
-sample counts, skipped-row counts, and whether the scan reached the initial
-file size. Metrics use `valid_samples`; rows excluded by the selected split are
+`axiom_evaluation_run`. Both tools also accept optional `slice_field` and
+`max_slices` arguments (default 20, maximum 100). Preflight returns the slice
+aggregates without saving; the run persists the same aggregate-only report.
+Category values are never returned. Group IDs are SHA-256 pseudonyms, not
+encrypted labels, and may be guessable for predictable categories. It returns
+aggregate metrics, confidence intervals, sample counts, skipped-row counts,
+and whether the scan reached the initial file size. Metrics use
+`valid_samples`; rows excluded by the selected split are
 intentional, while malformed JSON, non-object, overlong, missing-value, and
 non-string rows require review. It returns no row values, paths, or content
 hashes and saves no report. The scan checks device, inode, size, and modification
