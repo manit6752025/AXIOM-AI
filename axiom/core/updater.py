@@ -432,10 +432,12 @@ def _detect_appimage_installation() -> dict[str, Any] | None:
 
     release_tag = metadata.get("release_tag") if metadata else None
     if release_tag is None:
-        for token in re.findall(r"v?\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?", executable.name):
-            if _INSTALL_TAG_RE.fullmatch(token):
-                release_tag = token
-                break
+        prefix = "AXIOM-"
+        suffix = "-linux-x64.AppImage"
+        if executable.name.startswith(prefix) and executable.name.endswith(suffix):
+            candidate_tag = executable.name[len(prefix):-len(suffix)]
+            if _INSTALL_TAG_RE.fullmatch(candidate_tag):
+                release_tag = candidate_tag
     release_channel = (
         metadata.get("release_channel")
         if metadata
@@ -976,7 +978,7 @@ def _install_macos_binary(version: str, installation: dict[str, Any]) -> dict[st
         checksum_text = binary_digest_manifest.decode("ascii").strip()
     except UnicodeDecodeError:
         raise UpdateError("The macOS AXIOM checksum file is not ASCII.") from None
-    checksum_match = re.fullmatch(r"([a-fA-F0-9]{64})[ \\t]+(?:\\* )?axiom", checksum_text)
+    checksum_match = re.fullmatch(r"([a-fA-F0-9]{64})  axiom", checksum_text)
     actual_digest = hashlib.sha256(binary_payload).hexdigest()
     if checksum_match is None or not hmac.compare_digest(actual_digest, checksum_match.group(1).lower()):
         raise UpdateError("The AXIOM executable inside the macOS archive failed its SHA-256 verification.")
