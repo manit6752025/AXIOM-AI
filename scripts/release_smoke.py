@@ -167,7 +167,7 @@ def software_update_issues(
         ("Windows installer", windows_installer, (
             'ValidateSet("beta", "stable")',
             'channel = "windows_exe"',
-            "release_channel = $releaseChannel",
+            "release_channel = $Channel",
         )),
         ("release Linux installers", linux_release_source, (
             'write_install_marker "linux_onedir"',
@@ -176,7 +176,7 @@ def software_update_issues(
             'DEBIAN/postinst',
         )),
         ("release platform installers", release_workflow_source, (
-            'channel="macos_binary"',
+            '"channel":"macos_binary"',
             'axiom.sha256',
             'channel = "windows_msi"',
             'release_channel = $releaseChannel',
