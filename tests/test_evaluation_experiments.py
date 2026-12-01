@@ -147,6 +147,7 @@ def test_api_compares_repeated_evaluations_linked_to_saved_plan_snapshots(tmp_pa
         assert set(comparison["baseline"]["run_ids"]) == set(run_ids[baseline_id])
         assert set(comparison["candidate"]["run_ids"]) == set(run_ids[candidate_id])
         assert comparison["corpus"]["sample_count"] == 3
+        assert comparison["corpus"]["slice_field"] is None
         assert len(comparison["corpus"]["comparison_corpus_sha256"]) == 64
         assert comparison["difference"]["candidate_minus_baseline_mean"] < 0
         assert comparison["difference"]["direction"] == "regressed"
@@ -165,6 +166,21 @@ def test_api_compares_repeated_evaluations_linked_to_saved_plan_snapshots(tmp_pa
         assert cli_comparison["baseline"]["replicate_count"] == 2
         assert cli_comparison["candidate"]["replicate_count"] == 2
         assert cli_comparison["statistical_test"]["p_value"] is not None
+
+        mismatched_slice = client.post("/api/evaluation/runs", json={
+            "path": "candidate-a.jsonl",
+            "prediction_field": "prediction",
+            "reference_field": "reference",
+            "slice_field": "cohort",
+            "experiment_id": candidate_id,
+        })
+        assert mismatched_slice.status_code == 201, mismatched_slice.text
+        incompatible = client.post("/api/evaluation/experiment-comparisons", json={
+            "baseline_experiment_id": baseline_id,
+            "candidate_experiment_id": candidate_id,
+            "metric": "exact_match",
+        })
+        assert incompatible.status_code == 422
 
         missing = client.post("/api/evaluation/experiment-comparisons", json={
             "baseline_experiment_id": "0" * 32,
