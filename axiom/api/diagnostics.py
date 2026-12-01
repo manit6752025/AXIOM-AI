@@ -60,13 +60,13 @@ def roadmap_audit() -> dict:
 
 class UpdateApplyRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    channel: Literal["beta", "stable"] = "beta"
+    channel: Literal["beta", "stable"] | None = None
     confirm: bool = Field(default=False, strict=True)
 
 
 @router.get("/update")
 def software_update_status(
-    channel: Literal["beta", "stable"] = Query(default="beta"),
+    channel: Literal["beta", "stable"] | None = Query(default=None),
 ) -> dict:
     """Check published updates for the detected installer channel."""
     try:
