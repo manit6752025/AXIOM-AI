@@ -452,7 +452,7 @@ jobs:
             & `$target --no-banner version | Out-Null
             if (`$LASTEXITCODE -ne 0) { throw "Installed executable failed its version check." }
             `$metadata = @{ schema_version = 1; channel = "windows_exe"; release_tag = `$env:TAG; source_ref = `$env:TAG; release_channel = `$releaseChannel } | ConvertTo-Json -Compress
-            [IO.File]::WriteAllText(`$markerStage, `$metadata + [Environment]::NewLine, [Text.UTF8Encoding]::new($false))
+            [IO.File]::WriteAllText(`$markerStage, `$metadata + [Environment]::NewLine, [Text.UTF8Encoding]::new(`$false))
             if (Test-Path -LiteralPath `$marker) { Move-Item -LiteralPath `$marker -Destination `$markerBackup }
             Move-Item -LiteralPath `$markerStage -Destination `$marker
             if (`$hadPrevious -and (Test-Path -LiteralPath `$backup)) { Remove-Item -LiteralPath `$backup -Force -ErrorAction SilentlyContinue }
