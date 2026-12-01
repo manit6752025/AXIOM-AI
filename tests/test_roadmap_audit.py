@@ -8,7 +8,7 @@ import pytest
 from axiom.core.roadmap import audit_roadmap
 
 
-def _write_roadmap(path: Path, rows: list[str], declared_total: int = 190) -> Path:
+def _write_roadmap(path: Path, rows: list[str], declared_total: int = 191) -> Path:
     path.write_text(
         "# Roadmap\n\n<!-- AXIOM-ROADMAP-UPDATE:START -->\n"
         f"## Product roadmap — {declared_total} scoped deliverables\n"
@@ -19,18 +19,18 @@ def _write_roadmap(path: Path, rows: list[str], declared_total: int = 190) -> Pa
     return path
 
 
-def test_audit_parses_all_190_known_statuses_and_group_names(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+def test_audit_parses_all_191_known_statuses_and_group_names(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     monkeypatch.chdir(tmp_path)
     rows = []
-    for number in range(1, 191):
+    for number in range(1, 192):
         status = "Implemented; tests passing" if number <= 30 else "In progress; validation pending" if number <= 50 else "Planned"
         rows.append(f"- [R{number:03d} · {status}] Example deliverable {number}.")
     report = audit_roadmap(_write_roadmap(tmp_path / "ROADMAP.md", rows))
     assert report["integrity"]["ok"] is True
-    assert report["total"] == 190
-    assert report["counts"] == {"implemented": 30, "in_progress": 20, "planned": 140, "unknown": 0}
+    assert report["total"] == 191
+    assert report["counts"] == {"implemented": 30, "in_progress": 20, "planned": 141, "unknown": 0}
     assert report["items"][0]["group"] == "Test group"
-    assert report["items"][-1]["id"] == "R190"
+    assert report["items"][-1]["id"] == "R191"
     json.dumps(report)
 
 
@@ -72,7 +72,7 @@ def test_audit_reports_missing_duplicate_and_unknown_statuses(tmp_path: Path, mo
     report = audit_roadmap(_write_roadmap(tmp_path / "ROADMAP.md", rows))
     assert report["integrity"]["ok"] is False
     assert report["integrity"]["duplicate_ids"] == ["R001"]
-    assert "R190" in report["integrity"]["missing_ids"]
+    assert "R191" in report["integrity"]["missing_ids"]
     assert report["integrity"]["unexpected_ids"] == ["R1000"]
     assert report["integrity"]["unknown_status_ids"] == ["R001"]
 
@@ -127,14 +127,14 @@ def test_audit_preserves_the_four_repository_status_classes(tmp_path: Path, monk
             status = "Implemented; tests passing"
         elif number <= 51:
             status = "In progress; validation pending"
-        elif number <= 189:
+        elif number <= 190:
             status = "Planned"
         else:
             status = "In progress"
         rows.append(f"- [R{number:03d} · {status}] Item {number}")
     report = audit_roadmap(_write_roadmap(tmp_path / "ROADMAP.md", rows))
     assert report["integrity"]["ok"] is True
-    assert report["counts"] == {"implemented": 29, "in_progress": 23, "planned": 138, "unknown": 0}
+    assert report["counts"] == {"implemented": 29, "in_progress": 23, "planned": 139, "unknown": 0}
 
 
 def test_roadmap_cli_emits_machine_readable_audit(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
@@ -152,5 +152,5 @@ def test_roadmap_cli_emits_machine_readable_audit(tmp_path: Path, monkeypatch: p
     assert result.exit_code == 0, result.stdout
     payload = json.loads(result.stdout)
     assert payload["integrity"]["ok"] is True
-    assert payload["total"] == 190
-    assert payload["counts"]["planned"] == 190
+    assert payload["total"] == 191
+    assert payload["counts"]["planned"] == 191
