@@ -116,6 +116,7 @@ def test_software_update_contract_covers_installation_detection_and_confirmation
       axiomApi.applySoftwareUpdate
       aria-label="AXIOM update channel"
       MANUAL SOURCE UPDATE
+      MANUAL PACKAGE UPDATE
     }
     '''
     client = """
@@ -123,6 +124,7 @@ def test_software_update_contract_covers_installation_detection_and_confirmation
     export type SoftwareUpdateInstallation
     softwareUpdateStatus:
     applySoftwareUpdate:
+    linux_singlefile linux_appimage linux_deb windows_msi macos_binary
     10 * 60_000
     """
     api = """
@@ -136,14 +138,20 @@ def test_software_update_contract_covers_installation_detection_and_confirmation
     def get_update_status(
     def download_and_install_for_installation(
     def _install_linux_bundle(
+    def _install_linux_singlefile(
+    def _install_appimage(
+    def _install_macos_binary(
     def _install_windows_executable(
     def _install_source_venv(
+    linux_deb windows_msi
     def _release_asset_bytes(
     source_checkout
     """
     cli = '@app.command("update") --check --auto download_and_install_for_installation'
-    bash = 'write_install_marker linux_onedir python_venv_source source_checkout release_channel SOURCE_REF="${SOURCE_REF_OVERRIDE:-$TAG}"'
+    bash = 'write_install_marker linux_onedir python_venv_source source_checkout release_channel prerelease SOURCE_REF="${SOURCE_REF_OVERRIDE:-$TAG}"'
     windows = 'ValidateSet("beta", "stable") channel = "windows_exe" release_channel = $Channel'
+    linux_release = 'write_install_marker "linux_onedir" write_install_marker "linux_singlefile" channel":"linux_deb" DEBIAN/postinst'
+    release_workflow = 'channel":"macos_binary" axiom.sha256 channel = "windows_msi" release_channel = $Channel AXIOMInstallMetadata'
     e2e = """
     Software Updates detects the install source
     Install v0.4.0-beta.1
@@ -154,21 +162,25 @@ def test_software_update_contract_covers_installation_detection_and_confirmation
     test_update_apply_requires_strict_explicit_confirmation
     test_update_cli_check_uses_detected_channel
     test_update_cli_refuses_automatic_source_checkout_mutation
+    test_appimage_detection_uses_the_launched_image
+    test_linux_singlefile_update_switches_release_directory
+    test_macos_binary_update_verifies_tar
+    test_deb_marker_is_detected_as_package_managed
     """
-    docs = "axiom update --check axiom update --auto source checkout SHA-256"
+    docs = "axiom update --check axiom update --auto source checkout SHA-256 Linux AppImage macOS standalone .deb Windows MSI"
 
-    args = (app, client, api, updater, cli, bash, windows, e2e, tests, docs)
+    args = (app, client, api, updater, cli, bash, windows, e2e, tests, docs, linux_release, release_workflow)
     assert release_smoke.software_update_issues(*args) == []
 
     missing_confirmation = api.replace("Explicit update confirmation is required.", "")
     failures = release_smoke.software_update_issues(
-        app, client, missing_confirmation, updater, cli, bash, windows, e2e, tests, docs,
+        app, client, missing_confirmation, updater, cli, bash, windows, e2e, tests, docs, linux_release, release_workflow,
     )
     assert any("Explicit update confirmation is required." in item for item in failures)
 
     missing_installer_marker = bash.replace("write_install_marker", "write_metadata")
     failures = release_smoke.software_update_issues(
-        app, client, api, updater, cli, missing_installer_marker, windows, e2e, tests, docs,
+        app, client, api, updater, cli, missing_installer_marker, windows, e2e, tests, docs, linux_release, release_workflow,
     )
     assert any("Bash installer" in item and "write_install_marker" in item for item in failures)
 

@@ -6135,7 +6135,7 @@ function SoftwareUpdatesPage({ onNotify }: { onNotify: (message: string, tone?: 
           <button type="button" className="button primary-button" onClick={() => void applyUpdate()} disabled={applying || loading || alreadyApplied}>
             <ArrowDownToLine size={16} /> {applying ? "Verifying and installing…" : alreadyApplied ? "Update staged — restart required" : "Install v" + status.latest_version}
           </button>
-        </div> : status.update_available ? <StatusPill tone="neutral">MANUAL SOURCE UPDATE</StatusPill> : <StatusPill tone="success">UP TO DATE</StatusPill>}
+        </div> : status.update_available ? <StatusPill tone="neutral">{status.installation.channel === "source_checkout" ? "MANUAL SOURCE UPDATE" : "MANUAL PACKAGE UPDATE"}</StatusPill> : <StatusPill tone="success">UP TO DATE</StatusPill>}
       </> : <EmptyState icon={ArrowDownToLine} title="Update information unavailable" description="Check that the local AXIOM API is running, then retry the release check." />}
     </Surface>
     <Surface title="Safe update behaviour" eyebrow="WHAT CHANGES">
