@@ -518,6 +518,9 @@ def test_windows_update_verifies_asset_and_stages_post_exit_rollback_script(tmp_
     assert "markerBackedUp" in helper
     assert "$markerPublished" in helper
     assert "Move-Item -LiteralPath $markerBackup -Destination $marker" in helper
+    assert "markerBackedUp" in helper
+    assert "$markerPublished" in helper
+    assert "Move-Item -LiteralPath $markerBackup -Destination $marker" in helper
     assert spawned and spawned[0][0][0] == "powershell.exe"
 
 
