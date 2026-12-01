@@ -67,6 +67,22 @@ def test_frontend_lockfile_pins_the_fixed_cross_spawn_release():
     assert lock["packages"]["node_modules/cross-spawn"]["resolved"].endswith("/cross-spawn-7.1.0.tgz")
 
 
+def test_installers_record_the_release_stream_and_keep_replacement_rollback():
+    bash = (ROOT / "installers/install.sh").read_text(encoding="utf-8")
+    powershell = (ROOT / "installers/install.ps1").read_text(encoding="utf-8")
+    assert 'AXIOM_RELEASE_CHANNEL="${AXIOM_RELEASE_CHANNEL:-}"' in bash
+    assert 'RELEASE_CHANNEL="${REQUESTED_CHANNEL:-beta}"' in bash
+    assert 'endpoint="https://api.github.com/repos/$REPO/releases/latest"' in bash
+    assert 'write_install_marker "linux_onedir" "$tag" "$tag"' in bash
+    assert 'release_channel="$RELEASE_CHANNEL"' in bash
+    assert 'release_channel = $Channel' in powershell
+    assert '[string]$Channel,' in powershell
+    assert 'if ($HadPrevious)' in powershell
+    assert 'Move-Item -LiteralPath $Destination -Destination $Backup' in powershell
+    assert 'Move-Item -LiteralPath $Backup -Destination $Destination' in powershell
+    assert 'The installed executable did not pass its version check.' in powershell
+
+
 def test_linux_installer_verifies_the_published_bundle_before_user_path_update():
     installer_path = ROOT / "installers/install.sh"
     installer = installer_path.read_text(encoding="utf-8")

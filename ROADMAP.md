@@ -1,14 +1,14 @@
 # AXIOM Roadmap
 
 <!-- AXIOM-ROADMAP-UPDATE:START -->
-## Product roadmap — 190 scoped deliverables
+## Product roadmap — 191 scoped deliverables
 
-This backlog expands the original product priorities into 190 concrete,
+This backlog expands the original product priorities into 191 concrete,
 reviewable deliverables. Preserve the existing Control Center navigation,
 visual language, responsive layout, and keyboard behavior while extending its
 workflows.
 
-**Implementation inventory: 140/190 deliverables implemented.** R001–R140 form the original implementation inventory; R141–R190 extend the roadmap with the next product phase. This count records source-tree implementation, not physical hardware certification, security disposition, current-head acceptance, or third-party publication.
+**Implementation inventory: 140/191 deliverables implemented.** R001–R140 form the original implementation inventory; R141–R191 extend the roadmap with the next product phase. This count records source-tree implementation, not physical hardware certification, security disposition, current-head acceptance, or third-party publication.
 
 **Outstanding acceptance and release gates (not marked complete):**
 - **R095:** execute the adapter forward-pass workflow on real CUDA, ROCm,
@@ -22,8 +22,9 @@ workflows.
 - **R140:** complete PyPI Trusted Publisher/npm provenance setup, owner
   authorization, publication, and clean installation from both public
   registries. Neither SDK is currently published.
-- **Release:** `v0.3.0-beta.8` has release-note documentation but no published
-  tag or GitHub release. The latest published prerelease is `v0.3.0-beta.7`.
+- **Release:** `v0.3.0-beta.8` is published on GitHub with release assets and
+  checksums. PyPI/npm Trusted Publisher setup, owner authorization, publication,
+  and clean public-registry installation remain gated under R140.
 
 
 ### 01 · Platform foundation
@@ -274,6 +275,12 @@ workflows.
 - [R189 · Planned] Add backward-compatibility tests that compare generated OpenAPI contracts against the previous supported API contract and flag breaking changes.
 - [R190 · Planned] Add a signed, user-managed extension catalog with trust review, version pinning, dependency isolation, and transactional install/rollback.
 
+
+### 18 · Installation and update lifecycle
+
+- [R191 · In progress; validation pending] Add installation-aware software update management across the CLI, Control Center, and platform installers. Detect managed bundles, executables, release-source virtual environments, ordinary Python package environments, and manual source checkouts; preserve the selected stable/beta channel; verify release assets; roll back failed activation; and preserve workspace, model, dataset, account, and browser data.
+
+
 ### Delivery gates
 
 An implementation item is complete when its backend behaviour and security
@@ -360,5 +367,5 @@ The release workflow packages separate macOS Apple Silicon (arm64) and Intel (x8
 
 The companion [Community and Adoption Strategy](docs/Community-and-Adoption-Strategy.md) proposes a workstream for public benchmark evidence, hardware-estimate calibration, integration quality, physical-hardware validation, user support, and external contribution.
 
-This is a proposal, not a delivery-status claim. It supplements the 140 scoped deliverables above without changing their IDs or marking unverified work as complete. Hardware validation must distinguish simulated CI coverage from measurements on physical NVIDIA, Apple Silicon, AMD, and CPU-only systems where those test environments are available. External repository metrics quoted in assessments must be checked against a current public snapshot before publication.
+This is a proposal, not a delivery-status claim. It supplements the 191 scoped deliverables above without changing their IDs or marking unverified work as complete. Hardware validation must distinguish simulated CI coverage from measurements on physical NVIDIA, Apple Silicon, AMD, and CPU-only systems where those test environments are available. External repository metrics quoted in assessments must be checked against a current public snapshot before publication.
 
