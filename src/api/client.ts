@@ -2286,6 +2286,7 @@ export type SoftwareUpdateInstallation = {
   label: string;
   release_tag: string | null;
   source_ref: string | null;
+  release_channel: "beta" | "stable" | null;
   update_supported: boolean;
   detection: string;
 };

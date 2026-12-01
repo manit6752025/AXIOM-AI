@@ -718,7 +718,7 @@ $marker = {_powershell_literal(str(root / INSTALLER_MARKER))}
 $releaseTag = {_powershell_literal(tag)}
 $releaseChannel = {_powershell_literal(str(installation.get("release_channel") or ("beta" if "-" in tag else "stable")))}
 try {{
-    while (Get-Process -Id {os.getpid()} -ErrorAction SilentlyContinue) {{
+    while (Get-Process -Name "AXIOM" -ErrorAction SilentlyContinue) {{
         Start-Sleep -Milliseconds 350
     }}
     Move-Item -LiteralPath $destination -Destination $backup
@@ -796,10 +796,19 @@ def _install_source_venv(version: str, installation: dict[str, Any]) -> dict[str
     }
 
 
-def download_and_install_for_installation(version: str, installation: dict[str, Any] | None = None) -> dict[str, Any]:
+def download_and_install_for_installation(
+    version: str,
+    installation: dict[str, Any] | None = None,
+    *,
+    release_channel: str | None = None,
+) -> dict[str, Any]:
     """Update using the detected install method rather than assuming a PyPI install."""
     _version_key(version)
-    detected = installation if installation is not None else detect_installation()
+    detected = dict(installation if installation is not None else detect_installation())
+    if release_channel is not None:
+        if release_channel not in {"beta", "stable"}:
+            raise UpdateError("Release channel must be 'beta' or 'stable'.")
+        detected["release_channel"] = release_channel
     channel = detected.get("channel")
     if channel == "linux_onedir":
         return _install_linux_bundle(version, detected)

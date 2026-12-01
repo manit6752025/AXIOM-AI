@@ -409,7 +409,7 @@ def update_axiom(
             console.print("Update cancelled. Your current installation was left unchanged.")
             return
     try:
-        installed = updater.download_and_install_for_installation(latest)
+        installed = updater.download_and_install_for_installation(latest, release_channel=result["channel"])
     except updater.UpdateError as exc:
         _cli_error(str(exc))
     console.print(f"[bold green]AXIOM v{installed['installed_version']} update prepared[/bold green].")
