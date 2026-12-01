@@ -76,6 +76,7 @@ def test_evaluator_aggregates_privacy_safe_categorical_slices():
         prediction_field="prediction",
         reference_field="reference",
         slice_field="segment",
+        min_slice_samples=1,
     )
 
     slices = report["slices"]
@@ -114,6 +115,7 @@ def test_evaluator_bounds_slice_cardinality_and_skips_unsafe_categories():
         reference_field="reference",
         slice_field="group",
         max_slices=2,
+        min_slice_samples=1,
     )
 
     assert report["counts"]["valid_samples"] == 6
@@ -142,6 +144,7 @@ def test_slice_group_selection_is_deterministic_across_row_order():
             reference_field="reference",
             slice_field="group",
             max_slices=2,
+            min_slice_samples=1,
         ))
 
     first, reversed_report = reports
@@ -154,6 +157,44 @@ def test_slice_group_selection_is_deterministic_across_row_order():
     ]
     assert first["counts"]["slice_overflow_rows"] == 1
     assert reversed_report["counts"]["slice_overflow_rows"] == 1
+
+
+def test_evaluator_suppresses_small_groups_and_reports_disclosure_coverage():
+    common_rows = [
+        b'{"prediction":"yes","reference":"yes","cohort":"common"}\\n'
+        for _ in range(5)
+    ]
+    rare_row = b'{"prediction":"no","reference":"yes","cohort":"rare-private-label"}\\n'
+    unavailable_row = b'{"prediction":"yes","reference":"yes","cohort":null}\\n'
+    payload = b"".join(common_rows) + rare_row + unavailable_row
+
+    report = evaluate_jsonl_stream(
+        io.BytesIO(payload),
+        path="eval.jsonl",
+        file_name="eval.jsonl",
+        file_size_bytes=len(payload),
+        prediction_field="prediction",
+        reference_field="reference",
+        slice_field="cohort",
+    )
+
+    slices = report["slices"]
+    assert slices["minimum_group_samples"] == 5
+    assert len(slices["groups"]) == 1
+    assert slices["groups"][0]["samples"] == 5
+    assert slices["suppressed_groups"] == 1
+    assert slices["suppressed_group_rows"] == 1
+    assert slices["coverage"] == {
+        "total_valid_rows": 7,
+        "reported_group_rows": 5,
+        "suppressed_group_rows": 1,
+        "overflow_rows": 0,
+        "unavailable_rows": 1,
+        "reported_row_coverage": 5 / 7,
+        "classified_row_coverage": 6 / 7,
+    }
+    encoded = json.dumps(report)
+    assert "rare-private-label" not in encoded
 
 
 def test_evaluator_rejects_unbounded_or_ambiguous_slice_configuration():
@@ -169,6 +210,10 @@ def test_evaluator_rejects_unbounded_or_ambiguous_slice_configuration():
 
     with pytest.raises(ValueError, match="Maximum evaluation slices"):
         evaluate_jsonl_stream(io.BytesIO(payload), **arguments, slice_field="group", max_slices=101)
+    with pytest.raises(ValueError, match="Minimum evaluation slice samples"):
+        evaluate_jsonl_stream(io.BytesIO(payload), **arguments, min_slice_samples=0)
+    with pytest.raises(ValueError, match="Minimum evaluation slice samples"):
+        evaluate_jsonl_stream(io.BytesIO(payload), **arguments, min_slice_samples=10_001)
     with pytest.raises(ValueError, match="distinct"):
         evaluate_jsonl_stream(io.BytesIO(payload), **arguments, slice_field="reference")
 
@@ -194,6 +239,7 @@ def test_evaluation_api_exposes_aggregate_only_slices(tmp_path, monkeypatch):
             "reference_field": "reference",
             "slice_field": "cohort",
             "max_slices": 1,
+            "min_slice_samples": 1,
         })
         assert response.status_code == 201, response.text
         report = response.json()["run"]["report"]
