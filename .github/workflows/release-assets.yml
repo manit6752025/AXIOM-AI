@@ -314,6 +314,8 @@ jobs:
           mkdir -p "$STAGE" "$OUT"
           cp "$RUNNER_TEMP/pyinstaller-dist/axiom" "$STAGE/axiom"
           chmod 755 "$STAGE/axiom"
+          RELEASE_CHANNEL="stable"
+          [[ "$RELEASE_TAG" == *-* ]] && RELEASE_CHANNEL="beta"
           cat > "$STAGE/README-macos.txt" <<'README'
           AXIOM AI — macOS CLI package
 
@@ -332,12 +334,21 @@ jobs:
           set -euo pipefail
           HERE="$(cd "$(dirname "$0")" && pwd)"
           DEST="$HOME/.local/bin"
+          TAG="@AXIOM_RELEASE_TAG@"
+          CHANNEL="@AXIOM_RELEASE_CHANNEL@"
           mkdir -p "$DEST"
           install -m 755 "$HERE/axiom" "$DEST/axiom"
+          MARKER="$DEST/.axiom-install.json"
+          TEMPORARY="$(mktemp "$DEST/.axiom-install.json.tmp.XXXXXX")"
+          printf '{"schema_version":1,"channel":"macos_binary","release_tag":"%s","source_ref":"%s","release_channel":"%s"}\n' "$TAG" "$TAG" "$CHANNEL" >"$TEMPORARY"
+          chmod 600 "$TEMPORARY"
+          mv -f -- "$TEMPORARY" "$MARKER"
           echo "Installed AXIOM CLI to $DEST/axiom"
           echo 'Ensure $HOME/.local/bin is included in your PATH.'
           read -r -p 'Press Enter to close...' _ || true
           INSTALL
+          sed -e "s/@AXIOM_RELEASE_TAG@/$RELEASE_TAG/g" -e "s/@AXIOM_RELEASE_CHANNEL@/$RELEASE_CHANNEL/g" "$STAGE/install-axiom.command" > "$STAGE/install-axiom.command.tmp"
+          mv -f "$STAGE/install-axiom.command.tmp" "$STAGE/install-axiom.command"
           chmod 755 "$STAGE/install-axiom.command"
           DMG="$OUT/AXIOM-AI-${VERSION}-macos-${PACKAGE_ARCH}.dmg"
           TAR="$OUT/AXIOM-AI-${VERSION}-macos-${PACKAGE_ARCH}.tar.gz"
@@ -417,9 +428,46 @@ jobs:
           if (-not (Test-Path `$source)) {
             throw "AXIOM executable not found next to installer."
           }
+          `$checksums = Join-Path `$PSScriptRoot "SHA256SUMS"
+          if (-not (Test-Path `$checksums)) { throw "SHA256SUMS is missing next to the installer." }
+          `$assetName = Split-Path `$source -Leaf
+          `$expectedLine = Select-String -Path `$checksums -Pattern ("^([0-9a-fA-F]{64})\s+\*?" + [regex]::Escape(`$assetName) + "$") | Select-Object -First 1
+          if (-not `$expectedLine) { throw "SHA256SUMS does not contain the Windows executable." }
+          `$expected = `$expectedLine.Matches.Groups[1].Value.ToLowerInvariant()
+          `$actual = (Get-FileHash -LiteralPath `$source -Algorithm SHA256).Hash.ToLowerInvariant()
+          if (`$actual -ne `$expected) { throw "The downloaded executable failed SHA-256 verification." }
 
           New-Item -ItemType Directory -Force -Path `$targetDir | Out-Null
-          Copy-Item `$source `$target -Force
+          `$staged = Join-Path `$targetDir ("AXIOM.exe.new-" + [guid]::NewGuid().ToString("N"))
+          `$backup = Join-Path `$targetDir ("AXIOM.exe.previous-" + [guid]::NewGuid().ToString("N"))
+          `$marker = Join-Path `$targetDir ".axiom-install.json"
+          `$markerStage = Join-Path `$targetDir (".axiom-install.json.new-" + [guid]::NewGuid().ToString("N"))
+          `$markerBackup = Join-Path `$targetDir (".axiom-install.json.previous-" + [guid]::NewGuid().ToString("N"))
+          `$releaseChannel = if (`$env:TAG -match "-") { "beta" } else { "stable" }
+          Copy-Item -LiteralPath `$source -Destination `$staged
+          `$hadPrevious = Test-Path -LiteralPath `$target
+          try {
+            if (`$hadPrevious) { Move-Item -LiteralPath `$target -Destination `$backup }
+            Move-Item -LiteralPath `$staged -Destination `$target
+            & `$target --no-banner version | Out-Null
+            if (`$LASTEXITCODE -ne 0) { throw "Installed executable failed its version check." }
+            `$metadata = @{ schema_version = 1; channel = "windows_exe"; release_tag = `$env:TAG; source_ref = `$env:TAG; release_channel = `$releaseChannel } | ConvertTo-Json -Compress
+            [IO.File]::WriteAllText(`$markerStage, `$metadata + [Environment]::NewLine, [Text.UTF8Encoding]::new($false))
+            if (Test-Path -LiteralPath `$marker) { Move-Item -LiteralPath `$marker -Destination `$markerBackup }
+            Move-Item -LiteralPath `$markerStage -Destination `$marker
+            if (`$hadPrevious -and (Test-Path -LiteralPath `$backup)) { Remove-Item -LiteralPath `$backup -Force -ErrorAction SilentlyContinue }
+            if (Test-Path -LiteralPath `$markerBackup) { Remove-Item -LiteralPath `$markerBackup -Force -ErrorAction SilentlyContinue }
+          } catch {
+            if (Test-Path -LiteralPath `$target) { Remove-Item -LiteralPath `$target -Force -ErrorAction SilentlyContinue }
+            if (`$hadPrevious -and (Test-Path -LiteralPath `$backup)) { Move-Item -LiteralPath `$backup -Destination `$target }
+            if (Test-Path -LiteralPath `$marker) { Remove-Item -LiteralPath `$marker -Force -ErrorAction SilentlyContinue }
+            if (Test-Path -LiteralPath `$markerBackup) { Move-Item -LiteralPath `$markerBackup -Destination `$marker }
+            throw
+          } finally {
+            foreach (`$temporary in @(`$staged, `$markerStage)) {
+              if (Test-Path -LiteralPath `$temporary) { Remove-Item -LiteralPath `$temporary -Force -ErrorAction SilentlyContinue }
+            }
+          }
 
           Write-Host "AXIOM installed to `$target"
 
@@ -450,6 +498,16 @@ jobs:
             Select-Object -First 1
 
           $exePath = (Resolve-Path "out/AXIOM-$env:TAG-windows-x64.exe").Path
+          $releaseChannel = if ($env:TAG -match "-") { "beta" } else { "stable" }
+          $markerPath = (Join-Path (Resolve-Path "out").Path ".axiom-install.json")
+          $markerMetadata = [ordered]@{
+            schema_version = 1
+            channel = "windows_msi"
+            release_tag = $env:TAG
+            source_ref = $env:TAG
+            release_channel = $releaseChannel
+          } | ConvertTo-Json -Compress
+          [IO.File]::WriteAllText($markerPath, $markerMetadata + [Environment]::NewLine, [Text.UTF8Encoding]::new($false))
 
           @"
           <?xml version="1.0" encoding="UTF-8"?>
@@ -482,6 +540,9 @@ jobs:
                         Source="$exePath"
                         KeyPath="yes"
                         Checksum="yes" />
+                      <File
+                        Id="AXIOMInstallMetadata"
+                        Source="$markerPath" />
                     </Component>
                   </Directory>
                 </Directory>
