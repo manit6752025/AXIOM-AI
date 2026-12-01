@@ -6,7 +6,9 @@ import csv
 import hashlib
 import io
 import json
+import tarfile
 import zipfile
+from pathlib import Path
 from types import SimpleNamespace
 from urllib.parse import urlsplit
 
@@ -274,3 +276,200 @@ def test_download_uses_pep440_version_for_pypi_and_wheel_metadata(monkeypatch):
 def test_release_version_normalization_rejects_unsupported_prerelease_forms():
     with pytest.raises(updater.UpdateError, match="Unsupported AXIOM prerelease label"):
         updater.pypi_version_for_release("0.3.0-preview.1")
+
+
+def _linux_bundle(*, unsafe_member: str | None = None) -> bytes:
+    stream = io.BytesIO()
+    with tarfile.open(fileobj=stream, mode="w:gz") as archive:
+        root = tarfile.TarInfo("AXIOM/")
+        root.type = tarfile.DIRTYPE
+        archive.addfile(root)
+        executable = tarfile.TarInfo("AXIOM/AXIOM")
+        executable.mode = 0o755
+        executable.size = 6
+        archive.addfile(executable, io.BytesIO(b"AXIOM!"))
+        if unsafe_member:
+            unsafe = tarfile.TarInfo(unsafe_member)
+            unsafe.size = 1
+            archive.addfile(unsafe, io.BytesIO(b"x"))
+    return stream.getvalue()
+
+
+def test_detect_installation_uses_nearby_installer_metadata(tmp_path, monkeypatch):
+    root = tmp_path / "axiom"
+    executable = root / "venv" / "bin" / "axiom"
+    executable.parent.mkdir(parents=True)
+    executable.write_text("#!/bin/sh\n", encoding="utf-8")
+    marker = {
+        "schema_version": 1,
+        "channel": "python_venv_source",
+        "release_tag": "v0.3.0-beta.8",
+        "source_ref": "v0.3.0-beta.8",
+    }
+    (root / updater.INSTALLER_MARKER).write_text(json.dumps(marker), encoding="utf-8")
+    monkeypatch.setattr(updater.sys, "argv", [str(executable)])
+    monkeypatch.setattr(updater.sys, "executable", str(executable))
+    monkeypatch.setattr(updater.sys, "platform", "linux")
+
+    detected = updater.detect_installation()
+    assert detected["channel"] == "python_venv_source"
+    assert detected["release_tag"] == "v0.3.0-beta.8"
+    assert Path(detected["install_root"]) == root
+    public = updater.public_installation_info(detected)
+    assert public["label"] == "Python virtual environment (release source)"
+    assert "install_root" not in public
+    assert "marker_path" not in public
+
+
+def test_detect_installation_ignores_symlinked_metadata_marker(tmp_path, monkeypatch):
+    root = tmp_path / "axiom"
+    root.mkdir()
+    real = tmp_path / "metadata.json"
+    real.write_text(json.dumps({
+        "schema_version": 1,
+        "channel": "linux_onedir",
+        "release_tag": "v0.3.0-beta.8",
+        "source_ref": "v0.3.0-beta.8",
+    }), encoding="utf-8")
+    try:
+        (root / updater.INSTALLER_MARKER).symlink_to(real)
+    except OSError:
+        pytest.skip("symlink creation unavailable")
+    executable = tmp_path / "python"
+    executable.write_text("", encoding="utf-8")
+    monkeypatch.setattr(updater.sys, "argv", [str(executable)])
+    monkeypatch.setattr(updater.sys, "executable", str(executable))
+    monkeypatch.setattr(updater.sys, "prefix", str(tmp_path / "system"))
+    monkeypatch.setattr(updater.sys, "base_prefix", str(tmp_path / "system"))
+    monkeypatch.setattr(updater.sys, "platform", "linux")
+    assert updater.detect_installation()["channel"] == "python_environment"
+
+
+def test_linux_bundle_extraction_accepts_directory_entries_and_rejects_traversal(tmp_path):
+    extracted = updater._extract_linux_bundle(_linux_bundle(), tmp_path / "safe")
+    binary = extracted / "AXIOM"
+    assert binary.is_file()
+    assert binary.read_bytes() == b"AXIOM!"
+    assert binary.stat().st_mode & 0o111
+
+    with pytest.raises(updater.UpdateError, match="unsafe or duplicate path"):
+        updater._extract_linux_bundle(_linux_bundle(unsafe_member="../outside"), tmp_path / "unsafe")
+
+
+def test_linux_bundle_update_verifies_and_atomically_switches_current_link(tmp_path, monkeypatch):
+    root = tmp_path / "install"
+    releases = root / "releases"
+    previous = releases / "v0.3.0-beta.8" / "AXIOM"
+    previous.mkdir(parents=True)
+    old_binary = previous / "AXIOM"
+    old_binary.write_bytes(b"old")
+    old_binary.chmod(0o755)
+    releases.mkdir(exist_ok=True)
+    (root / "current").symlink_to(previous, target_is_directory=True)
+    payload = _linux_bundle()
+    digest = hashlib.sha256(payload).hexdigest()
+    monkeypatch.setattr(updater, "_release_asset_bytes", lambda *args, **kwargs: (payload, digest))
+
+    result = updater._install_linux_bundle("0.4.0-beta.1", {
+        "channel": "linux_onedir",
+        "install_root": str(root),
+    })
+
+    new_release = releases / "v0.4.0-beta.1"
+    assert result["verified_sha256"] == digest
+    assert result["activation"] == "atomic_symlink_swap"
+    assert (root / "current").resolve() == new_release
+    assert ((root / "current") / "AXIOM").read_bytes() == b"AXIOM!"
+    assert old_binary.read_bytes() == b"old"
+    metadata = json.loads((root / updater.INSTALLER_MARKER).read_text(encoding="utf-8"))
+    assert metadata["release_tag"] == "v0.4.0-beta.1"
+
+
+def test_windows_update_verifies_asset_and_stages_post_exit_rollback_script(tmp_path, monkeypatch):
+    root = tmp_path / "windows-axiom"
+    root.mkdir()
+    executable = root / "AXIOM.exe"
+    executable.write_bytes(b"old-windows-executable")
+    payload = b"verified-new-windows-executable"
+    digest = hashlib.sha256(payload).hexdigest()
+    monkeypatch.setattr(updater, "_release_asset_bytes", lambda *args, **kwargs: (payload, digest))
+    spawned = []
+    monkeypatch.setattr(
+        updater.subprocess,
+        "Popen",
+        lambda command, **kwargs: spawned.append((command, kwargs)) or SimpleNamespace(pid=1),
+    )
+
+    result = updater._install_windows_executable("0.4.0-beta.1", {
+        "channel": "windows_exe",
+        "install_root": str(root),
+    })
+
+    assert result["activation"] == "scheduled_after_process_exit"
+    assert result["verified_sha256"] == digest
+    assert list(root.glob("AXIOM.exe.new-*"))[0].read_bytes() == payload
+    helper = list(root.glob(".axiom-update-*.ps1"))[0].read_text(encoding="utf-8")
+    assert "Move-Item -LiteralPath $destination -Destination $backup" in helper
+    assert "Move-Item -LiteralPath $backup -Destination $destination" in helper
+    assert "AXIOM version check failed after update" in helper
+    assert spawned and spawned[0][0][0] == "powershell.exe"
+
+
+def test_source_venv_update_uses_release_tag_and_records_install_channel(tmp_path, monkeypatch):
+    root = tmp_path / "axiom"
+    root.mkdir()
+    python = root / "venv" / "bin" / "python"
+    python.parent.mkdir(parents=True)
+    python.write_text("", encoding="utf-8")
+    monkeypatch.setattr(updater.sys, "executable", str(python))
+    commands = []
+    monkeypatch.setattr(
+        updater.subprocess,
+        "run",
+        lambda command, **kwargs: commands.append(command) or SimpleNamespace(returncode=0),
+    )
+
+    result = updater._install_source_venv("0.4.0-beta.1", {
+        "channel": "python_venv_source",
+        "install_root": str(root),
+    })
+
+    assert commands[0][-1] == "git+https://github.com/manit6752025/AXIOM-AI.git@v0.4.0-beta.1"
+    assert result["distribution"] == "python_venv_source"
+    marker = json.loads((root / updater.INSTALLER_MARKER).read_text(encoding="utf-8"))
+    assert marker["channel"] == "python_venv_source"
+    assert marker["release_tag"] == "v0.4.0-beta.1"
+
+
+def test_update_status_exposes_install_channel_without_local_paths(monkeypatch):
+    monkeypatch.setattr(
+        updater,
+        "detect_installation",
+        lambda: {
+            "channel": "linux_onedir",
+            "release_tag": "v0.3.0-beta.8",
+            "source_ref": "v0.3.0-beta.8",
+            "label": "Linux standalone bundle",
+            "update_supported": True,
+            "install_root": "/private/home/axiom",
+            "detection": "installer_marker",
+            "marker_path": "/private/home/axiom/.axiom-install.json",
+        },
+    )
+    monkeypatch.setattr(
+        updater,
+        "check_for_update",
+        lambda version, channel: {
+            "channel": channel,
+            "current_version": version,
+            "latest_version": "0.4.0-beta.1",
+            "update_available": True,
+            "release": {"tag_name": "v0.4.0-beta.1"},
+        },
+    )
+    status = updater.get_update_status("0.3.0-beta.8", "beta")
+    assert status["update_method"] == "linux_onedir"
+    assert status["installation"]["update_supported"] is True
+    assert "/private/home" not in json.dumps(status)
+
+
