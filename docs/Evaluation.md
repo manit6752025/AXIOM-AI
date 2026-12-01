@@ -48,8 +48,12 @@ and rows, plus coverage counts for reported, suppressed, overflow, and
 unavailable rows. `reported_row_coverage` is the fraction of all valid rows
 represented by visible groups; `classified_row_coverage` also includes rows
 from suppressed and overflow groups. Unavailable category rows are excluded
-from both coverage numerators. These are coverage diagnostics, not estimates
-of population representativeness.
+from both coverage numerators. The coverage object also identifies its
+scope: `complete_file` only when the complete source was hashed without a scan
+limit, otherwise `bounded_scan`. On a partial scan, `total_valid_rows` and
+both coverage ratios apply only to valid rows observed in that bounded scan;
+they must not be presented as whole-dataset coverage. These are coverage
+diagnostics, not estimates of population representativeness.
 
 **A hash is pseudonymization, not encryption.** Predictable or low-cardinality
 categories can be recovered by guessing candidate values and comparing hashes.

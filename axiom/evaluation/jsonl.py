@@ -342,6 +342,7 @@ def evaluate_jsonl_stream(
                 ),
             }
         )
+    coverage_scan_complete = complete_hash and not truncation_reasons
     slice_coverage = {
         "total_valid_rows": valid_samples,
         "reported_group_rows": visible_slice_rows,
@@ -352,6 +353,8 @@ def evaluate_jsonl_stream(
         "classified_row_coverage": (
             visible_slice_rows + suppressed_slice_rows + slice_overflow_rows
         ) / valid_samples,
+        "source_scan_complete": coverage_scan_complete,
+        "scope": "complete_file" if coverage_scan_complete else "bounded_scan",
     }
     return {
         "metric_schema_version": METRIC_SCHEMA_VERSION,
