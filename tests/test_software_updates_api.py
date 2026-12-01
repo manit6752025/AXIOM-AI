@@ -83,7 +83,7 @@ def test_update_apply_dispatches_detected_installation_and_returns_effective_cha
     monkeypatch.setattr(
         diagnostics.updater,
         "download_and_install_for_installation",
-        lambda version, detected: calls.append((version, detected)) or {
+        lambda version, detected, *, release_channel=None: calls.append((version, detected, release_channel)) or {
             "installed_version": version,
             "distribution": "linux_onedir",
             "verified_sha256": "a" * 64,
@@ -99,7 +99,7 @@ def test_update_apply_dispatches_detected_installation_and_returns_effective_cha
     assert response.json()["status"] == "installed"
     assert response.json()["channel"] == "beta"
     assert response.json()["target_version"] == "0.4.0-beta.1"
-    assert calls == [("0.4.0-beta.1", installation)]
+    assert calls == [("0.4.0-beta.1", installation, "beta")]
     assert "/private/install" not in response.text
     assert response.json()["result"]["user_data_preserved"] is True
 

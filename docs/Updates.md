@@ -52,7 +52,7 @@ The default is beta (published prereleases are included). To select the latest
 stable release:
 
 ```bash
-AXIOM_RELEASE_CHANNEL=stable curl -fsSL https://raw.githubusercontent.com/manit6752025/AXIOM-AI/main/installers/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/manit6752025/AXIOM-AI/main/installers/install.sh | AXIOM_RELEASE_CHANNEL=stable bash
 ```
 
 To pin an exact tag, set `AXIOM_RELEASE_TAG`. Its prerelease/stable status is

@@ -710,13 +710,20 @@ def _install_windows_executable(version: str, installation: dict[str, Any]) -> d
     helper = root / f".axiom-update-{uuid.uuid4().hex}.ps1"
     stage.write_bytes(payload)
     os.chmod(stage, 0o600)
+    marker = root / INSTALLER_MARKER
+    marker_backup = root / f".{INSTALLER_MARKER}.previous-{uuid.uuid4().hex}"
+    marker_stage = root / f".{INSTALLER_MARKER}.new-{uuid.uuid4().hex}"
     script = f"""$ErrorActionPreference = "Stop"
 $destination = {_powershell_literal(str(destination))}
 $staged = {_powershell_literal(str(stage))}
 $backup = {_powershell_literal(str(backup))}
-$marker = {_powershell_literal(str(root / INSTALLER_MARKER))}
+$marker = {_powershell_literal(str(marker))}
+$markerBackup = {_powershell_literal(str(marker_backup))}
+$markerStage = {_powershell_literal(str(marker_stage))}
 $releaseTag = {_powershell_literal(tag)}
 $releaseChannel = {_powershell_literal(str(installation.get("release_channel") or ("beta" if "-" in tag else "stable")))}
+$markerBackedUp = $false
+$markerPublished = $false
 try {{
     while (Get-Process -Name "AXIOM" -ErrorAction SilentlyContinue) {{
         Start-Sleep -Milliseconds 350
@@ -727,15 +734,28 @@ try {{
         & $destination --no-banner version | Out-Null
         if ($LASTEXITCODE -ne 0) {{ throw "AXIOM version check failed after update" }}
         $metadata = @{{ schema_version = 1; channel = "windows_exe"; release_tag = $releaseTag; source_ref = $releaseTag; release_channel = $releaseChannel }} | ConvertTo-Json -Compress
-        [System.IO.File]::WriteAllText($marker, $metadata + [Environment]::NewLine, [System.Text.UTF8Encoding]::new($false))
-        Remove-Item -LiteralPath $backup -Force
+        [System.IO.File]::WriteAllText($markerStage, $metadata + [Environment]::NewLine, [System.Text.UTF8Encoding]::new($false))
+        if (Test-Path -LiteralPath $marker) {{
+            Move-Item -LiteralPath $marker -Destination $markerBackup
+            $markerBackedUp = $true
+        }}
+        Move-Item -LiteralPath $markerStage -Destination $marker
+        $markerPublished = $true
     }} catch {{
-        if (Test-Path -LiteralPath $destination) {{ Remove-Item -LiteralPath $destination -Force }}
+        if (Test-Path -LiteralPath $destination) {{ Remove-Item -LiteralPath $destination -Force -ErrorAction SilentlyContinue }}
         if (Test-Path -LiteralPath $backup) {{ Move-Item -LiteralPath $backup -Destination $destination }}
+        if ($markerPublished -and (Test-Path -LiteralPath $marker)) {{ Remove-Item -LiteralPath $marker -Force -ErrorAction SilentlyContinue }}
+        if ($markerBackedUp -and (Test-Path -LiteralPath $markerBackup)) {{ Move-Item -LiteralPath $markerBackup -Destination $marker }}
         throw
     }}
+    # Cleanup is post-commit and deliberately non-fatal: a stale backup is
+    # safer than rolling back a verified executable because cleanup failed.
+    if (Test-Path -LiteralPath $backup) {{ Remove-Item -LiteralPath $backup -Force -ErrorAction SilentlyContinue }}
+    if (Test-Path -LiteralPath $markerBackup) {{ Remove-Item -LiteralPath $markerBackup -Force -ErrorAction SilentlyContinue }}
 }} finally {{
-    if (Test-Path -LiteralPath $staged) {{ Remove-Item -LiteralPath $staged -Force -ErrorAction SilentlyContinue }}
+    foreach ($temporaryPath in @($staged, $markerStage)) {{
+        if (Test-Path -LiteralPath $temporaryPath) {{ Remove-Item -LiteralPath $temporaryPath -Force -ErrorAction SilentlyContinue }}
+    }}
 }}
 """
     helper.write_text(script, encoding="utf-8")
