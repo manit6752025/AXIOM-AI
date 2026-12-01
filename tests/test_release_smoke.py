@@ -11,7 +11,7 @@ SPEC.loader.exec_module(release_smoke)
 
 
 def test_roadmap_audit_accepts_all_unique_deliverables() -> None:
-    markdown = "\n".join(
+    markdown = "## Product roadmap — 140 scoped deliverables\n" + "\n".join(
         f"- [R{i:03d} · {'Planned' if i % 2 else 'Implemented; tests passing'}] Requirement {i}."
         for i in range(1, 141)
     )
@@ -19,7 +19,7 @@ def test_roadmap_audit_accepts_all_unique_deliverables() -> None:
 
 
 def test_roadmap_audit_accepts_implemented_status_with_code_scan_review_pending() -> None:
-    markdown = "\n".join(
+    markdown = "## Product roadmap — 140 scoped deliverables\n" + "\n".join(
         f"- [R{i:03d} · {'Planned' if i % 2 else 'Implemented; tests passing'}] Requirement {i}."
         for i in range(1, 140)
     )
@@ -28,7 +28,7 @@ def test_roadmap_audit_accepts_implemented_status_with_code_scan_review_pending(
 
 
 def test_roadmap_audit_accepts_validation_and_registry_publication_pending_status() -> None:
-    markdown = "\n".join(
+    markdown = "## Product roadmap — 140 scoped deliverables\n" + "\n".join(
         f"- [R{i:03d} · {'Planned' if i % 2 else 'Implemented; tests passing'}] Requirement {i}."
         for i in range(1, 140)
     )
@@ -37,7 +37,7 @@ def test_roadmap_audit_accepts_validation_and_registry_publication_pending_statu
 
 
 def test_roadmap_audit_accepts_registry_publication_pending_status() -> None:
-    markdown = "\n".join(
+    markdown = "## Product roadmap — 140 scoped deliverables\n" + "\n".join(
         f"- [R{i:03d} · {'Planned' if i % 2 else 'Implemented; tests passing'}] Requirement {i}."
         for i in range(1, 140)
     )
@@ -46,7 +46,7 @@ def test_roadmap_audit_accepts_registry_publication_pending_status() -> None:
 
 
 def test_roadmap_audit_accepts_implemented_sdk_with_publication_gated() -> None:
-    markdown = "\n".join(
+    markdown = "## Product roadmap — 140 scoped deliverables\n" + "\n".join(
         f"- [R{i:03d} · {'Planned' if i % 2 else 'Implemented; tests passing'}] Requirement {i}."
         for i in range(1, 140)
     )
@@ -55,12 +55,29 @@ def test_roadmap_audit_accepts_implemented_sdk_with_publication_gated() -> None:
 
 
 def test_roadmap_audit_detects_duplicates_missing_ids_and_unknown_status() -> None:
-    markdown = "- [R001 · Maybe] A\n- [R001 · Planned] Duplicate\n"
+    markdown = "## Product roadmap — 140 scoped deliverables\n- [R001 · Maybe] A\n- [R001 · Planned] Duplicate\n"
     issues = release_smoke.roadmap_issues(markdown)
     assert any("Expected 140" in item for item in issues)
     assert any("Missing roadmap IDs" in item for item in issues)
     assert any("Duplicate roadmap IDs: R001" in item for item in issues)
     assert any("Unknown roadmap statuses: Maybe" in item for item in issues)
+
+
+
+def test_roadmap_audit_accepts_a_190_item_declared_scope() -> None:
+    markdown = "## Product roadmap — 190 scoped deliverables\\n" + "\\n".join(
+        f"- [R{i:03d} · Planned] Requirement {i}."
+        for i in range(1, 191)
+    )
+    assert release_smoke.roadmap_issues(markdown) == []
+
+
+def test_roadmap_audit_requires_a_scope_declaration() -> None:
+    markdown = "\\n".join(
+        f"- [R{i:03d} · Planned] Requirement {i}."
+        for i in range(1, 141)
+    )
+    assert any("exactly one roadmap declaration" in issue for issue in release_smoke.roadmap_issues(markdown))
 
 
 def test_resource_monitoring_contract_requires_opt_in_bounds_export_and_gui_history() -> None:
@@ -845,7 +862,7 @@ def test_quality_gates_require_python_node_and_release_artifact_security_checks(
 
 
 def test_roadmap_audit_accepts_implemented_status_with_physical_hardware_validation_pending() -> None:
-    markdown = "\n".join(
+    markdown = "## Product roadmap — 140 scoped deliverables\n" + "\n".join(
         f"- [R{i:03d} · {'Planned' if i % 2 else 'Implemented; tests passing'}] Requirement {i}."
         for i in range(1, 140)
     )
@@ -854,7 +871,7 @@ def test_roadmap_audit_accepts_implemented_status_with_physical_hardware_validat
 
 
 def test_roadmap_audit_accepts_implemented_status_with_codeql_disposition_pending() -> None:
-    markdown = "\n".join(
+    markdown = "## Product roadmap — 140 scoped deliverables\n" + "\n".join(
         f"- [R{i:03d} · {'Planned' if i % 2 else 'Implemented; tests passing'}] Requirement {i}."
         for i in range(1, 140)
     )
@@ -862,7 +879,7 @@ def test_roadmap_audit_accepts_implemented_status_with_codeql_disposition_pendin
     assert release_smoke.roadmap_issues(markdown) == []
 
 def test_roadmap_audit_accepts_implemented_status_with_current_head_scanner_validation_pending() -> None:
-    markdown = "\n".join(
+    markdown = "## Product roadmap — 140 scoped deliverables\n" + "\n".join(
         f"- [R{i:03d} · {'Planned' if i % 2 else 'Implemented; tests passing'}] Requirement {i}."
         for i in range(1, 140)
     )
