@@ -38,6 +38,8 @@ def register_evaluation_cli(app: typer.Typer) -> None:
         reference_field: str = typer.Option(..., "--reference-field"),
         split_field: str | None = typer.Option(None, "--split-field"),
         split_value: str | None = typer.Option(None, "--split-value"),
+        slice_field: str | None = typer.Option(None, "--slice-field", help="Aggregate metrics by a categorical field without returning its value."),
+        max_slices: int = typer.Option(20, "--max-slices", min=1, max=100, help="Maximum distinct aggregate-only slices (1–100)."),
         name: str | None = typer.Option(None, "--name"),
         model_label: str | None = typer.Option(None, "--model-label"),
         baseline: bool = typer.Option(False, "--baseline", help="Mark this immutable run as a comparison baseline."),
@@ -57,6 +59,12 @@ def register_evaluation_cli(app: typer.Typer) -> None:
             _error("Model labels cannot exceed 256 characters.")
         if baseline_run_id is not None and (not baseline_run_id or len(baseline_run_id) > 64):
             _error("Baseline run IDs must contain 1 to 64 characters.")
+        if slice_field is not None and (
+            not slice_field.strip()
+            or len(slice_field) > 160
+            or slice_field in {prediction_field, reference_field}
+        ):
+            _error("Slice field must be a distinct non-empty field name no longer than 160 characters.")
         if metric not in {"exact_match", "normalized_exact_match", "token_f1_micro"}:
             _error("Choose exact_match, normalized_exact_match, or token_f1_micro as the regression metric.")
         if not math.isfinite(tolerance) or not 0 <= tolerance <= 1:
@@ -82,6 +90,8 @@ def register_evaluation_cli(app: typer.Typer) -> None:
                     reference_field=reference_field,
                     split_field=split_field,
                     split_value=split_value,
+                    slice_field=slice_field,
+                    max_slices=max_slices,
                     max_bytes=max_bytes,
                     max_rows=max_rows,
                     max_line_bytes=max_line_bytes,
@@ -116,6 +126,19 @@ def register_evaluation_cli(app: typer.Typer) -> None:
         console.print(f"Samples: {report['counts']['valid_samples']:,}")
         for metric_name, score in report["metrics"].items():
             console.print(f"{metric_name}: {score:.4f}")
+        if report.get("slices", {}).get("enabled"):
+            slices = report["slices"]
+            console.print(
+                f"Aggregate slices: {len(slices['groups'])}/{slices['max_groups']} groups · "
+                f"{report['counts']['slice_unavailable_rows']} rows without a usable category · "
+                f"{report['counts']['slice_overflow_rows']} rows beyond the group limit"
+            )
+            for group in slices["groups"]:
+                console.print(
+                    f"  {group['id']} · n={group['samples']} · "
+                    f"exact={group['metrics']['exact_match']:.4f} · "
+                    f"token-F1={group['metrics']['token_f1_micro']:.4f}"
+                )
         if comparison:
             if comparison["status"] == "unavailable":
                 console.print(f"Baseline gate: unavailable ({comparison['reason']})")
