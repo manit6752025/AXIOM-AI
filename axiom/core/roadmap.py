@@ -1,4 +1,4 @@
-"""Parse and validate AXIOM's scoped 140-item roadmap without guessing status."""
+"""Parse and validate AXIOM's declared scoped roadmap without guessing status."""
 from __future__ import annotations
 
 import re
@@ -12,14 +12,13 @@ _START = "<!-- AXIOM-ROADMAP-UPDATE:START -->"
 _END = "<!-- AXIOM-ROADMAP-UPDATE:END -->"
 _ITEM = re.compile(r"^\s*-\s+\[(R\d{3})\s*·\s*([^\]]+)\]\s*(.*?)\s*$")
 _HEADING = re.compile(r"^###\s+(.+?)\s*$")
+_DECLARED_TOTAL = re.compile(r"^##\s+Product roadmap\s+—\s+(\d+)\s+scoped deliverables\s*$", re.MULTILINE)
 _ALLOWED = {
     "Implemented; tests passing": "implemented",
     "Planned": "planned",
     "In progress; validation pending": "in_progress",
     "In progress": "in_progress",
 }
-_EXPECTED_TOTAL = 140
-_EXPECTED_IDS = tuple(f"R{number:03d}" for number in range(1, _EXPECTED_TOTAL + 1))
 
 
 def default_roadmap_path() -> Path:
@@ -33,7 +32,7 @@ def default_roadmap_path() -> Path:
 
 
 def audit_roadmap(path: str | Path | None = None) -> dict[str, Any]:
-    """Return the 140 roadmap rows, a status roll-up and integrity diagnostics."""
+    """Return the declared roadmap rows, a status roll-up and integrity diagnostics."""
     if path is None:
         source = default_roadmap_path()
     else:
@@ -69,6 +68,12 @@ def audit_roadmap(path: str | Path | None = None) -> dict[str, Any]:
     if start < 0 or end < 0 or content.find(_START, start + len(_START)) >= 0:
         raise ValueError("ROADMAP.md does not contain one valid scoped-roadmap marker pair.")
     section_text = content[start + len(_START):end]
+    declarations = list(_DECLARED_TOTAL.finditer(section_text))
+    if len(declarations) != 1:
+        raise ValueError("ROADMAP.md must declare exactly one scoped deliverable total.")
+    expected_total = int(declarations[0].group(1))
+    if not 1 <= expected_total <= 999:
+        raise ValueError("ROADMAP.md scoped deliverable total must be between 1 and 999.")
 
     group = "Uncategorised"
     items: list[dict[str, str]] = []
@@ -97,15 +102,16 @@ def audit_roadmap(path: str | Path | None = None) -> dict[str, Any]:
     found_ids = [item["id"] for item in items]
     duplicates = sorted(item_id for item_id, count in Counter(found_ids).items() if count > 1)
     found_set = set(found_ids)
-    missing = [item_id for item_id in _EXPECTED_IDS if item_id not in found_set]
-    unexpected = sorted(found_set - set(_EXPECTED_IDS))
+    expected_ids = {f"R{number:03d}" for number in range(1, expected_total + 1)}
+    missing = [f"R{number:03d}" for number in range(1, expected_total + 1) if f"R{number:03d}" not in found_set]
+    unexpected = sorted(found_set - expected_ids)
     unknown_statuses = [item["id"] for item in items if item["status"] == "unknown"]
     counts = Counter(item["status"] for item in items)
     total = len(items)
     complete = counts["implemented"]
     in_progress = counts["in_progress"]
     planned = counts["planned"]
-    integrity_ok = total == _EXPECTED_TOTAL and not duplicates and not missing and not unexpected and not unknown_statuses
+    integrity_ok = total == expected_total and not duplicates and not missing and not unexpected and not unknown_statuses
 
     return {
         "schema_version": _SCHEMA_VERSION,
@@ -113,7 +119,7 @@ def audit_roadmap(path: str | Path | None = None) -> dict[str, Any]:
         "source": source.name,
         "integrity": {
             "ok": integrity_ok,
-            "expected_items": _EXPECTED_TOTAL,
+            "expected_items": expected_total,
             "parsed_items": total,
             "missing_ids": missing,
             "duplicate_ids": duplicates,

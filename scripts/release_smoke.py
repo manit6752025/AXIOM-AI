@@ -30,16 +30,38 @@ VALID_STATUSES = {
 
 
 def roadmap_issues(markdown: str) -> list[str]:
-    entries = ROADMAP_PATTERN.findall(markdown)
+    """Validate the self-declared roadmap scope and its contiguous IDs."""
+    declaration = re.compile(
+        r"^##\\s+Product roadmap\\s+—\\s+(\\d+)\\s+scoped deliverables\\s*$",
+        re.MULTILINE,
+    )
+    start_marker = "<!-- AXIOM-ROADMAP-UPDATE:START -->"
+    end_marker = "<!-- AXIOM-ROADMAP-UPDATE:END -->"
+    start_index = markdown.find(start_marker)
+    end_index = markdown.find(end_marker, start_index + len(start_marker)) if start_index >= 0 else -1
+    if (start_index >= 0) != (end_index >= 0) or (start_index >= 0 and end_index < 0):
+        return ["Roadmap scope markers are incomplete."]
+    scope = (
+        markdown[start_index + len(start_marker):end_index]
+        if start_index >= 0
+        else markdown
+    )
+    declarations = list(declaration.finditer(scope))
+    if len(declarations) != 1:
+        return ["Expected exactly one roadmap declaration: '## Product roadmap — N scoped deliverables'."]
+    expected_total = int(declarations[0].group(1))
+    if not 1 <= expected_total <= 999:
+        return ["Roadmap declaration must contain a total between 1 and 999."]
+    entries = ROADMAP_PATTERN.findall(scope)
     ids = [item[0] for item in entries]
-    expected = {f"R{i:03d}" for i in range(1, 141)}
+    expected = {f"R{i:03d}" for i in range(1, expected_total + 1)}
     issues: list[str] = []
     missing = sorted(expected - set(ids))
     duplicates = sorted({item for item in ids if ids.count(item) > 1})
     unexpected = sorted(set(ids) - expected)
     unknown_statuses = sorted({status for _, status in entries if status not in VALID_STATUSES})
-    if len(entries) != 140:
-        issues.append(f"Expected 140 roadmap entries; found {len(entries)}.")
+    if len(entries) != expected_total:
+        issues.append(f"Expected {expected_total} roadmap entries; found {len(entries)}.")
     if missing:
         issues.append("Missing roadmap IDs: " + ", ".join(missing))
     if duplicates:

@@ -1,17 +1,14 @@
 # AXIOM Roadmap
 
 <!-- AXIOM-ROADMAP-UPDATE:START -->
-## Product roadmap — 140 scoped deliverables
+## Product roadmap — 190 scoped deliverables
 
 This backlog expands the ten original priorities into 140 concrete,
 reviewable deliverables. Preserve the existing Control Center navigation,
 visual language, responsive layout, and keyboard behavior while extending its
 workflows.
 
-**Implementation inventory: 140/140 deliverables implemented.** This records
-feature implementation in the source tree; it does not imply that physical
-hardware certification, security disposition, current-head acceptance, or
-third-party publication has passed.
+**Implementation inventory: 140/190 deliverables implemented.** R001–R140 form the original implementation inventory; R141–R190 extend the roadmap with the next product phase. This count records source-tree implementation, not physical hardware certification, security disposition, current-head acceptance, or third-party publication.
 
 **Outstanding acceptance and release gates (not marked complete):**
 - **R095:** execute the adapter forward-pass workflow on real CUDA, ROCm,
@@ -202,6 +199,80 @@ third-party publication has passed.
 - [R139 · Implemented; tests passing] Added workspace-persistent opt-in telemetry with bounded history, allowlisted CPU/RAM/process/device metrics, SHA-256 fingerprints, no-follow/atomic persistence, explicit sample/age retention, clear, and privacy-selectable JSON/CSV export. Process IDs, model identifiers/paths, prompts, generated output, environment values, credentials, disk paths and network identifiers are excluded. CLI watch remains separately explicit and bounded. Core/API concurrency, tamper, symlink, privacy and retention tests plus Playwright acceptance and docs are present. Full Python (1,521 passed), ESLint, production build, browser E2E (83 passed), and Ubuntu/Windows/macOS release-contract checks passed on `6789c8d` in [quality gates #45115800592](https://github.com/manit6752025/AXIOM-AI/actions/runs/45115800592).
 - [R140 · Implemented; publication gated] Added independent `axiom-ai-sdk` and `@axiom-ai/sdk` packages, with typed methods for **30 API operations** including workspace diagnostics, roadmap audit, bounded runtime traces, security posture and SPDX 2.3 SBOM inventory, plus local prediction-job start/list/show/resume/cancel. Both SDKs expose a typed verified-resume result that explicitly confirms dataset, model/adapter, generation-settings and checkpoint integrity; local-compute operations require explicit calls. The shared OpenAPI registry and verifier cover all 30 operations. The 10-job SDK matrix passed on `cfb4cfb8bf777ad45afd560d9a4815674b07ca5c` ([run #45960569688](https://github.com/manit6752025/AXIOM-AI/actions/runs/45960569688)): Python 3.11/3.12 on Ubuntu/Windows/macOS, TypeScript on all three OSes, and the shared live-OpenAPI contract. TypeScript packaging now runs from `sdk/typescript`, packs the actual scoped SDK (not the root UI package), installs the tarball in a clean project and imports the client; Python wheel artifacts are installed in a clean environment. The manual PyPI/npm publisher has a `validate-only` path that builds and installs both artifacts without publishing; publish modes are owner-authorized and use PyPI OIDC/npm provenance. Current-head quality run #45961361519 also passed 1,598 Python tests, 85 browser tests, ESLint, TypeScript/production build and cross-platform release contracts. Keep open only for registry ownership/Trusted Publisher setup, explicit owner authorization, actual publication and clean install from both public registries; no package has been published.
 
+
+### 10 · Roadmap and API contracts
+
+- [R141 · In progress; validation pending] Make roadmap scope self-declaring: derive expected IDs from its declared deliverable count, enforce a contiguous unique sequence, and keep CLI/API/release-smoke audits aligned as the roadmap grows.
+
+### 11 · Evaluation science and dataset quality
+
+- [R142 · Planned] Add privacy-aware evaluation slices that group aggregate metrics by a selected bounded categorical field without returning raw examples.
+- [R143 · Planned] Add per-slice minimum sample thresholds, suppression of small groups, and explicit coverage reporting to prevent misleading sparse-slice comparisons.
+- [R144 · Planned] Add deterministic bootstrap confidence intervals for aggregate and slice metrics, with reproducible seeds and clearly stated resampling assumptions.
+- [R145 · Planned] Add ranking evaluation for retrieval and reranking outputs, including Recall@k, MRR, MAP, and nDCG with validated relevance grades.
+- [R146 · Planned] Add probability calibration evaluation for classification outputs, including Brier score, log loss, and expected calibration error with strict probability validation.
+- [R147 · Planned] Add paired bootstrap comparisons for two prediction artifacts over identical rows, with effect sizes and confidence intervals rather than a single point delta.
+- [R148 · Planned] Add versioned evaluation suites that pin dataset snapshots, field mappings, metrics, slice policies, and acceptance thresholds.
+- [R149 · Planned] Add curated golden-set management with immutable revisions, review metadata, source fingerprints, and explicit promotion from draft to approved.
+- [R150 · Planned] Add structured error analysis that classifies mismatches by bounded, user-selected categories and exports aggregate-only summaries.
+
+### 12 · Runtime scheduling and interoperability
+
+- [R151 · Planned] Implement an OpenAI-compatible loopback inference surface with typed chat-completion requests, capability discovery, and strict local-only binding by default.
+- [R152 · Planned] Add server-sent-event streaming for native and compatible local backends with bounded frames, disconnect cancellation, and terminal usage metadata.
+- [R153 · Planned] Add continuous batching for concurrent native generation requests, including per-request cancellation, bounded token budgets, and fairness guarantees.
+- [R154 · Planned] Add reusable prefix/KV-cache entries keyed by verified model identity and exact token prefix, with explicit memory ceilings and safe invalidation.
+- [R155 · Planned] Add memory-aware admission control that accounts for active model, KV-cache, batch, and workspace budgets before allocating device memory.
+- [R156 · Planned] Add starvation-resistant request scheduling with configurable queue classes, deadlines, cancellation propagation, and observable queue outcomes.
+- [R157 · Planned] Add tokenizer-backed prompt accounting and context-window validation across the CLI, API, SDKs, and Runtime UI.
+- [R158 · Planned] Add opt-in structured tool-call output contracts with schema validation, explicit user approval, and no automatic execution of model-generated commands.
+- [R159 · Planned] Add native grammar-constrained decoding for JSON and a documented subset of context-free grammars, with bounded compilation and rejection of unsupported constructs.
+- [R160 · Planned] Add a unified multimodal request contract for image and audio inputs, including capability negotiation, size limits, and clear adapter-specific support.
+
+### 13 · Model supply chain and lifecycle
+
+- [R161 · Planned] Add immutable model snapshots backed by a content-addressed local object store, with deduplication and verified restore.
+- [R162 · Planned] Add portable model bundles containing weights, tokenizer/config metadata, licenses, and checksums without silently including credentials or workspace state.
+- [R163 · Planned] Validate model cards and license evidence against a published schema, distinguishing verified file evidence from user-supplied claims.
+- [R164 · Planned] Add executable quantization/export pipelines for supported formats, with calibration datasets, quality deltas, artifact hashes, and explicit hardware requirements.
+- [R165 · Planned] Add deterministic conversion verification with tensor inventory diffs, numerical tolerance reports, and rollback-safe artifact publication.
+
+### 14 · Training and dataset engineering
+
+- [R166 · Planned] Add deterministic tokenized dataset preparation with tokenizer fingerprints, truncation accounting, and reproducible preprocessing manifests.
+- [R167 · Planned] Add sequence packing for fine-tuning with loss masks, sample-boundary preservation, and tests proving that padding and cross-example loss are handled correctly.
+- [R168 · Planned] Add deterministic train/validation/test split generation with stratification, leakage checks, and immutable split manifests.
+- [R169 · Planned] Add bounded hyperparameter sweep definitions with explicit search spaces, resource ceilings, cancellation, and comparison-ready result records.
+- [R170 · Planned] Add a training data pipeline registry with versioned transforms, input/output fingerprints, dry-run previews, and safe re-execution rules.
+
+### 15 · Workflow execution and automation
+
+- [R171 · Planned] Introduce an opt-in workflow execution engine that turns validated DAGs into persisted jobs while keeping existing design-only workflows non-executable by default.
+- [R172 · Planned] Add durable workflow run history with node-level state, idempotency keys, checkpointed transitions, retry limits, and crash recovery.
+- [R173 · Planned] Add explicit workflow triggers for manual starts, approved schedules, and local filesystem events with debounce and path confinement.
+- [R174 · Planned] Add human approval gates for external side effects, model publication, destructive changes, and credential use.
+- [R175 · Planned] Add runtime-only secret injection for approved workflow nodes, with redacted previews and no credential persistence in workflow definitions or logs.
+- [R176 · Planned] Add an isolated plugin execution host with resource limits, capability-scoped IPC, signed package verification, and killable worker processes.
+
+### 16 · Security, privacy, and operations
+
+- [R177 · Planned] Add an encrypted local secret store backed by operating-system key facilities where available, with an explicit portable fallback policy.
+- [R178 · Planned] Add tamper-evident workspace audit checkpoints with exportable verification proofs and documented retention/rotation.
+- [R179 · Planned] Add signed artifact provenance attestations linking source revision, build inputs, SBOM, artifact digest, and publisher identity.
+- [R180 · Planned] Add authenticated encryption for workspace backups, with versioned key derivation, recovery guidance, and no insecure default password.
+- [R181 · Planned] Add a security findings workbench that ingests SARIF, deduplicates alerts, tracks owner disposition, and preserves evidence across scans.
+- [R182 · Planned] Add policy profiles for local, shared-workstation, and managed environments, with explicit policy diffs and fail-closed enforcement.
+- [R183 · Planned] Add an opt-in trusted-LAN API mode with TLS, explicit host allowlists, scoped credentials, and no change to loopback-only defaults.
+- [R184 · Planned] Add OIDC authentication for explicitly enabled remote clients, with issuer/audience validation, short-lived sessions, and safe local-admin fallback.
+- [R185 · Planned] Add signed outbound webhooks with bounded retries, delivery history, secret rotation, and payload redaction.
+
+### 17 · Observability, SDKs, and ecosystem
+
+- [R186 · Planned] Add OpenTelemetry-compatible traces and metrics for API, inference, training, and workflow boundaries with privacy-safe attribute allowlists.
+- [R187 · Planned] Add typed asynchronous Python and TypeScript SDK clients, including cancellation-aware streaming and consistent transport errors.
+- [R188 · Planned] Add SDK retry, timeout, pagination, and idempotency helpers with conservative defaults and explicit opt-in for replayable mutations.
+- [R189 · Planned] Add backward-compatibility tests that compare generated OpenAPI contracts against the previous supported API contract and flag breaking changes.
+- [R190 · Planned] Add a signed, user-managed extension catalog with trust review, version pinning, dependency isolation, and transactional install/rollback.
 
 ### Delivery gates
 
