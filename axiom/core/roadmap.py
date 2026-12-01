@@ -10,7 +10,7 @@ from typing import Any
 _SCHEMA_VERSION = 1
 _START = "<!-- AXIOM-ROADMAP-UPDATE:START -->"
 _END = "<!-- AXIOM-ROADMAP-UPDATE:END -->"
-_ITEM = re.compile(r"^\s*-\s+\[(R\d{3})\s*·\s*([^\]]+)\]\s*(.*?)\s*$")
+_ITEM = re.compile(r"^\s*-\s+\[(R\d+)\s*·\s*([^\]]+)\]\s*(.*?)\s*$")
 _HEADING = re.compile(r"^###\s+(.+?)\s*$")
 _DECLARED_TOTAL = re.compile(r"^##\s+Product roadmap\s+—\s+(\d+)\s+scoped deliverables\s*$", re.MULTILINE)
 _ALLOWED = {
