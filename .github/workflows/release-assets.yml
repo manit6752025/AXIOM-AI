@@ -342,10 +342,10 @@ jobs:
           [[ "$EXPECTED" =~ ^[[:xdigit:]]{64}$ && "$EXPECTED" == "$ACTUAL" ]] || { echo "AXIOM binary checksum verification failed." >&2; exit 1; }
           mkdir -p "$DEST"
           STAGED="$(mktemp "$DEST/.axiom.new.XXXXXX")"
-          BACKUP="$DEST/.axiom.previous.$-$RANDOM"
+          BACKUP="$DEST/.axiom.previous.$(date +%s).$RANDOM.$RANDOM"
           MARKER="$DEST/.axiom-install.json"
           MARKER_STAGE="$(mktemp "$DEST/.axiom-install.json.new.XXXXXX")"
-          MARKER_BACKUP="$DEST/.axiom-install.json.previous.$-$RANDOM"
+          MARKER_BACKUP="$DEST/.axiom-install.json.previous.$(date +%s).$RANDOM.$RANDOM"
           install -m 755 "$HERE/axiom" "$STAGED"
           HAD_PREVIOUS=0
           [[ -f "$DEST/axiom" ]] && HAD_PREVIOUS=1
