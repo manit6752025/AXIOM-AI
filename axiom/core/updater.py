@@ -335,13 +335,40 @@ def _installation_candidates() -> list[Path]:
     return unique
 
 
+def _installer_marker_matches_root(root: Path, metadata: dict[str, Any]) -> bool:
+    """Require marker and executable/venv layout to agree before trusting a channel."""
+    channel = metadata.get("channel")
+    try:
+        if channel == "linux_onedir":
+            releases = root / "releases"
+            current = root / "current"
+            return (
+                not releases.is_symlink()
+                and releases.is_dir()
+                and current.is_symlink()
+            )
+        if channel == "windows_exe":
+            executable = root / "AXIOM.exe"
+            info = executable.lstat()
+            return stat.S_ISREG(info.st_mode) and not stat.S_ISLNK(info.st_mode)
+        if channel in {"python_venv_source", "source_checkout"}:
+            venv = root / "venv"
+            if venv.is_symlink() or not venv.is_dir():
+                return False
+            prefix = Path(sys.prefix).resolve(strict=False)
+            resolved_venv = venv.resolve(strict=True)
+            return prefix == resolved_venv or prefix.is_relative_to(resolved_venv)
+    except (OSError, RuntimeError):
+        return False
+    return False
+
 def detect_installation() -> dict[str, Any]:
     """Identify the install channel without reading workspace or model data."""
     candidates = _installation_candidates()
     for candidate in candidates:
         marker = candidate / INSTALLER_MARKER
         metadata = _read_install_marker(marker)
-        if metadata is not None:
+        if metadata is not None and _installer_marker_matches_root(candidate, metadata):
             channel = metadata["channel"]
             return {
                 **metadata,
