@@ -472,7 +472,7 @@ def detect_installation() -> dict[str, Any]:
             return {
                 **metadata,
                 "label": _INSTALL_CHANNELS[channel],
-                "update_supported": channel != "source_checkout",
+                "update_supported": channel not in {"source_checkout", "linux_deb", "windows_msi"},
                 "install_root": str(candidate),
                 "marker_path": str(marker),
                 "detection": "installer_marker",
@@ -1171,6 +1171,10 @@ def download_and_install_for_installation(
     channel = detected.get("channel")
     if channel == "linux_onedir":
         return _install_linux_bundle(version, detected)
+    if channel == "linux_appimage":
+        return _install_appimage(version, detected)
+    if channel == "macos_binary":
+        return _install_macos_binary(version, detected)
     if channel == "windows_exe":
         return _install_windows_executable(version, detected)
     if channel == "python_venv_source":
@@ -1180,6 +1184,14 @@ def download_and_install_for_installation(
     if channel == "source_checkout":
         raise UpdateError(
             "AXIOM is running from a source checkout. Update that checkout with Git so local modifications are preserved."
+        )
+    if channel == "linux_deb":
+        raise UpdateError(
+            "This installation is managed by dpkg/apt. Use the package manager or install the matching verified .deb instead of replacing package-owned files."
+        )
+    if channel == "windows_msi":
+        raise UpdateError(
+            "This installation is managed by Windows Installer. Update or reinstall the matching AXIOM MSI instead of replacing MSI-owned files."
         )
     raise UpdateError("This AXIOM installation method is not supported by the automatic updater.")
 
