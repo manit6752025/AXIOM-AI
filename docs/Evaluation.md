@@ -23,9 +23,13 @@ the scan as partial and carry the truncation causes.
 ## Aggregate-only evaluation slices
 
 An evaluation can optionally group aggregate metrics by one categorical JSONL
-field. Use the CLI with `--slice-field cohort --max-slices 20`, or send
-`slice_field` and `max_slices` to `POST /api/evaluation/runs`. The maximum
-is bounded to 100 distinct groups (default 20). Supported category values are
+field. Use the CLI with `--slice-field cohort --max-slices 20 --min-slice-samples 5`,
+or send `slice_field`, `max_slices`, and `min_slice_samples` to
+`POST /api/evaluation/runs`. The maximum is bounded to 100 distinct groups
+(default 20). The minimum disclosure threshold defaults to 5 valid samples
+per group and is bounded to 10,000; choose a larger threshold for more
+conservative cohort reporting. Set it to 1 only when disclosure of single-row
+groups is appropriate for the dataset and operator. Supported category values are
 strings up to 256 characters, integers, and booleans; null, arrays, objects,
 floating-point values, and oversized strings are counted in
 `slice_unavailable_rows` and do not enter a slice. These rows still contribute
@@ -37,8 +41,15 @@ identifier is a SHA-256 digest over a type-tagged canonical value. To keep
 memory bounded and avoid favouring early rows, AXIOM retains the groups with
 the lowest opaque SHA-256 identifiers, independently of dataset row order.
 Groups beyond the configured cap contribute to `slice_overflow_rows` and are
-not included in the slice table. The report records the selection method and
-the number of groups retained.
+not included in the slice table. Groups that fit the cap but contain fewer
+than the minimum valid samples are suppressed: neither their digest nor their
+metrics are returned. The report includes only the number of suppressed groups
+and rows, plus coverage counts for reported, suppressed, overflow, and
+unavailable rows. `reported_row_coverage` is the fraction of all valid rows
+represented by visible groups; `classified_row_coverage` also includes rows
+from suppressed and overflow groups. Unavailable category rows are excluded
+from both coverage numerators. These are coverage diagnostics, not estimates
+of population representativeness.
 
 **A hash is pseudonymization, not encryption.** Predictable or low-cardinality
 categories can be recovered by guessing candidate values and comparing hashes.
@@ -110,7 +121,7 @@ alter experiment snapshots.
 ```bash
 axiom evaluation run ./data/eval.jsonl \
   --prediction-field prediction --reference-field reference --split-field split \
-  --split-value test --slice-field cohort --max-slices 20 --baseline --json
+  --split-value test --slice-field cohort --max-slices 20 --min-slice-samples 5 --baseline --json
 axiom evaluation list --json
 axiom evaluation show <run-id>
 axiom evaluation delete <run-id>
@@ -124,8 +135,10 @@ records and 4 MB. Deleting a report never changes its dataset.
 Agents can call `axiom_evaluation_preflight` on JSONL files under the MCP
 workspace's `data/` directory before preparing a saved evaluation. It uses the
 same prediction/reference fields, optional split, and bounded scan limits as
-`axiom_evaluation_run`. Both tools also accept optional `slice_field` and
-`max_slices` arguments (default 20, maximum 100). Preflight returns the slice
+`axiom_evaluation_run`. Both tools also accept optional `slice_field`, `max_slices` (default 20,
+maximum 100), and `min_slice_samples` (default 5, maximum 10,000). Small groups
+below the configured threshold are suppressed in both preflight and saved
+reports; only aggregate suppression counts and coverage are returned. Preflight returns the slice
 aggregates without saving; the run persists the same aggregate-only report.
 Category values are never returned. Group IDs are SHA-256 pseudonyms, not
 encrypted labels, and may be guessable for predictable categories. It returns
