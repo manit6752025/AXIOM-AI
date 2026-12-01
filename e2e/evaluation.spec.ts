@@ -31,6 +31,7 @@ const evaluationReport = {
     enabled: true,
     field: "cohort",
     max_groups: 20,
+    selection_method: "lowest_sha256_category_ids",
     groups: [{ id: "sha256:" + "c".repeat(64), samples: 2, metrics: {
       exact_match: 0.5,
       normalized_exact_match: 0.5,
