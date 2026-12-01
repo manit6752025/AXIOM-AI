@@ -148,7 +148,7 @@ def software_update_issues(
             "python_venv_source",
             "source_checkout",
             "release_channel",
-            'SOURCE_REF="\${SOURCE_REF_OVERRIDE:-$TAG}"',
+            'SOURCE_REF="${SOURCE_REF_OVERRIDE:-$TAG}"',
         )),
         ("Windows installer", windows_installer, (
             'ValidateSet("beta", "stable")',
