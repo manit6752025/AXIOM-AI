@@ -1708,6 +1708,7 @@ export type EvaluationExperimentComparison = {
     reference_field: string;
     split_field: string | null;
     selected_split: string | null;
+    slice_field: string | null;
     sample_count: number;
   };
   baseline: EvaluationExperimentSummary;
