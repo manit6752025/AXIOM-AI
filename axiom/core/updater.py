@@ -641,7 +641,7 @@ def _install_linux_bundle(version: str, installation: dict[str, Any]) -> dict[st
         os.replace(extracted, new_release)
         next_link = root / f".current-{uuid.uuid4().hex}"
         try:
-            os.symlink(str(new_release / "AXIOM"), next_link, target_is_directory=True)
+            os.symlink(str(new_release), next_link, target_is_directory=True)
             os.replace(next_link, current)
             activated = True
         finally:
@@ -668,7 +668,7 @@ def _install_linux_bundle(version: str, installation: dict[str, Any]) -> dict[st
                 ) from None
             finally:
                 rollback_link.unlink(missing_ok=True)
-        if new_release.exists() and not (current.resolve(strict=False) == new_release / "AXIOM"):
+        if new_release.exists() and not (current.resolve(strict=False) == new_release):
             shutil.rmtree(new_release, ignore_errors=True)
         if isinstance(exc, UpdateError):
             raise
