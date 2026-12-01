@@ -1650,10 +1650,10 @@ export type WorkspaceEvaluationRun = {
       field: string | null;
       max_groups: number;
       selection_method: "lowest_sha256_category_ids";
-      minimum_group_samples: number | null;
-      suppressed_groups: number;
-      suppressed_group_rows: number;
-      coverage: {
+      minimum_group_samples?: number | null;
+      suppressed_groups?: number;
+      suppressed_group_rows?: number;
+      coverage?: {
         total_valid_rows: number;
         reported_group_rows: number;
         suppressed_group_rows: number;
