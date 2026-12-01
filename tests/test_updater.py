@@ -412,6 +412,7 @@ def test_windows_update_verifies_asset_and_stages_post_exit_rollback_script(tmp_
     assert "Move-Item -LiteralPath $destination -Destination $backup" in helper
     assert "Move-Item -LiteralPath $backup -Destination $destination" in helper
     assert "AXIOM version check failed after update" in helper
+    assert 'Get-Process -Name "AXIOM"' in helper
     assert spawned and spawned[0][0][0] == "powershell.exe"
 
 
@@ -471,5 +472,30 @@ def test_update_status_exposes_install_channel_without_local_paths(monkeypatch):
     assert status["update_method"] == "linux_onedir"
     assert status["installation"]["update_supported"] is True
     assert "/private/home" not in json.dumps(status)
+
+
+
+
+def test_update_dispatcher_carries_selected_channel_into_installer_metadata(monkeypatch):
+    captured = []
+    monkeypatch.setattr(
+        updater,
+        "_install_windows_executable",
+        lambda version, installation: captured.append((version, installation.copy())) or {
+            "installed_version": version,
+            "distribution": "windows_exe",
+        },
+    )
+    result = updater.download_and_install_for_installation(
+        "0.4.0",
+        {
+            "channel": "windows_exe",
+            "install_root": "C:/AXIOM",
+            "release_channel": "beta",
+        },
+        release_channel="stable",
+    )
+    assert result["distribution"] == "windows_exe"
+    assert captured[0][1]["release_channel"] == "stable"
 
 
