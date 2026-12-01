@@ -342,7 +342,7 @@ def detect_installation() -> dict[str, Any]:
             return {
                 **metadata,
                 "label": _INSTALL_CHANNELS[channel],
-                "update_supported": True,
+                "update_supported": channel != "source_checkout",
                 "install_root": str(candidate),
                 "marker_path": str(marker),
                 "detection": "installer_marker",
