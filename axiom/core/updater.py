@@ -301,11 +301,15 @@ def _read_install_marker(marker: Path) -> dict[str, Any] | None:
         or ".." in source_ref.split("/")
     ):
         return None
+    release_channel = payload.get("release_channel")
+    if release_channel not in {"beta", "stable"}:
+        release_channel = "beta" if "-" in tag else "stable"
     return {
         "schema_version": 1,
         "channel": channel,
         "release_tag": tag,
         "source_ref": source_ref,
+        "release_channel": release_channel,
     }
 
 
@@ -364,6 +368,7 @@ def detect_installation() -> dict[str, Any]:
                     "channel": channel,
                     "release_tag": tag,
                     "source_ref": tag,
+                    "release_channel": "beta" if "-" in tag else "stable",
                     "label": _INSTALL_CHANNELS[channel],
                     "update_supported": True,
                     "install_root": str(install_root),
@@ -393,6 +398,7 @@ def detect_installation() -> dict[str, Any]:
                 "channel": channel,
                 "release_tag": None,
                 "source_ref": None,
+                "release_channel": None,
                 "label": _INSTALL_CHANNELS[channel],
                 "update_supported": True,
                 "install_root": str(prefix.parent),
@@ -438,15 +444,17 @@ def public_installation_info(installation: dict[str, Any] | None = None) -> dict
         "label": _INSTALL_CHANNELS.get(channel, _INSTALL_CHANNELS["unknown"]),
         "release_tag": detected.get("release_tag"),
         "source_ref": detected.get("source_ref"),
+        "release_channel": detected.get("release_channel"),
         "update_supported": detected.get("update_supported") is True,
         "detection": detected.get("detection", "unknown"),
     }
 
 
-def get_update_status(current_version: str, channel: str = "beta") -> dict[str, Any]:
+def get_update_status(current_version: str, channel: str | None = None) -> dict[str, Any]:
     """Combine release discovery with the detected installation/update strategy."""
     installation = detect_installation()
-    result = check_for_update(current_version, channel=channel)
+    selected_channel = channel or installation.get("release_channel") or "beta"
+    result = check_for_update(current_version, channel=selected_channel)
     result["installation"] = public_installation_info(installation)
     result["update_method"] = installation["channel"]
     if result.get("update_available") and not installation.get("update_supported"):
@@ -499,7 +507,14 @@ def _release_asset_bytes(tag: str, asset_name: str, *, max_bytes: int) -> tuple[
     return payload, actual
 
 
-def _write_install_marker(root: Path, *, channel: str, tag: str, source_ref: str | None = None) -> None:
+def _write_install_marker(
+    root: Path,
+    *,
+    channel: str,
+    tag: str,
+    source_ref: str | None = None,
+    release_channel: str | None = None,
+) -> None:
     if channel not in {"linux_onedir", "windows_exe", "python_venv_source"} or not _INSTALL_TAG_RE.fullmatch(tag):
         raise UpdateError("Refusing to write invalid installer metadata.")
     if source_ref is not None and (
@@ -514,6 +529,7 @@ def _write_install_marker(root: Path, *, channel: str, tag: str, source_ref: str
         "channel": channel,
         "release_tag": tag,
         "source_ref": source_ref or tag,
+        "release_channel": release_channel or ("beta" if "-" in tag else "stable"),
     }
     temporary = root / f".{INSTALLER_MARKER}.{uuid.uuid4().hex}.tmp"
     try:
@@ -628,7 +644,10 @@ def _install_linux_bundle(version: str, installation: dict[str, Any]) -> dict[st
             activated = True
         finally:
             next_link.unlink(missing_ok=True)
-        _write_install_marker(root, channel="linux_onedir", tag=tag, source_ref=tag)
+        _write_install_marker(
+            root, channel="linux_onedir", tag=tag, source_ref=tag,
+            release_channel=installation.get("release_channel"),
+        )
     except (OSError, UpdateError) as exc:
         if activated:
             rollback_link = root / f".current-rollback-{uuid.uuid4().hex}"
@@ -695,6 +714,7 @@ $staged = {_powershell_literal(str(stage))}
 $backup = {_powershell_literal(str(backup))}
 $marker = {_powershell_literal(str(root / INSTALLER_MARKER))}
 $releaseTag = {_powershell_literal(tag)}
+$releaseChannel = {_powershell_literal(str(installation.get("release_channel") or ("beta" if "-" in tag else "stable")))}
 try {{
     while (Get-Process -Id {os.getpid()} -ErrorAction SilentlyContinue) {{
         Start-Sleep -Milliseconds 350
@@ -704,7 +724,7 @@ try {{
         Move-Item -LiteralPath $staged -Destination $destination
         & $destination --no-banner version | Out-Null
         if ($LASTEXITCODE -ne 0) {{ throw "AXIOM version check failed after update" }}
-        $metadata = @{{ schema_version = 1; channel = "windows_exe"; release_tag = $releaseTag; source_ref = $releaseTag }} | ConvertTo-Json -Compress
+        $metadata = @{{ schema_version = 1; channel = "windows_exe"; release_tag = $releaseTag; source_ref = $releaseTag; release_channel = $releaseChannel }} | ConvertTo-Json -Compress
         Set-Content -LiteralPath $marker -Value $metadata -Encoding UTF8
         Remove-Item -LiteralPath $backup -Force
     }} catch {{
@@ -762,7 +782,10 @@ def _install_source_venv(version: str, installation: dict[str, Any]) -> dict[str
             f"Could not install AXIOM {tag} from its release source (exit code {completed.returncode}). "
             "Your workspaces and model files were not touched."
         )
-    _write_install_marker(root, channel="python_venv_source", tag=tag, source_ref=tag)
+    _write_install_marker(
+        root, channel="python_venv_source", tag=tag, source_ref=tag,
+        release_channel=installation.get("release_channel"),
+    )
     return {
         "installed_version": tag.removeprefix("v"),
         "distribution": "python_venv_source",

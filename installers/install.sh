@@ -208,6 +208,8 @@ write_install_marker() {
   local channel="$1"
   local tag="$2"
   local source_ref="$3"
+  local release_channel="stable"
+  [[ "$tag" == *-* ]] && release_channel="beta"
   valid_release_tag "$tag" || die "refusing to record an invalid AXIOM release tag"
   valid_source_ref "$source_ref" || die "refusing to record an unsafe AXIOM source ref"
   case "$channel" in
@@ -216,8 +218,8 @@ write_install_marker() {
   esac
   local marker="$INSTALL_DIR/.axiom-install.json"
   local temporary="$INSTALL_DIR/.axiom-install.json.tmp.$"
-  printf '{"schema_version":1,"channel":"%s","release_tag":"%s","source_ref":"%s"}\n' \
-    "$channel" "$tag" "$source_ref" >"$temporary"
+  printf '{"schema_version":1,"channel":"%s","release_tag":"%s","source_ref":"%s","release_channel":"%s"}\n' \
+    "$channel" "$tag" "$source_ref" "$release_channel" >"$temporary"
   chmod 600 "$temporary"
   mv -f -- "$temporary" "$marker"
 }
