@@ -65,7 +65,7 @@ def test_roadmap_audit_detects_duplicates_missing_ids_and_unknown_status() -> No
 
 
 def test_roadmap_audit_accepts_a_190_item_declared_scope() -> None:
-    markdown = "## Product roadmap — 190 scoped deliverables\\n" + "\\n".join(
+    markdown = "## Product roadmap — 190 scoped deliverables\n" + "\n".join(
         f"- [R{i:03d} · Planned] Requirement {i}."
         for i in range(1, 191)
     )
@@ -73,7 +73,7 @@ def test_roadmap_audit_accepts_a_190_item_declared_scope() -> None:
 
 
 def test_roadmap_audit_requires_a_scope_declaration() -> None:
-    markdown = "\\n".join(
+    markdown = "\n".join(
         f"- [R{i:03d} · Planned] Requirement {i}."
         for i in range(1, 141)
     )
