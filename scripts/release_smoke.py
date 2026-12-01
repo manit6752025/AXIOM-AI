@@ -179,7 +179,7 @@ def software_update_issues(
             'channel="macos_binary"',
             'axiom.sha256',
             'channel = "windows_msi"',
-            'release_channel = $Channel',
+            'release_channel = $releaseChannel',
             'AXIOMInstallMetadata',
         )),
         ("browser acceptance", e2e_source, (
