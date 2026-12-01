@@ -67,6 +67,15 @@ def test_frontend_lockfile_pins_the_fixed_cross_spawn_release():
     assert lock["packages"]["node_modules/cross-spawn"]["resolved"].endswith("/cross-spawn-7.1.0.tgz")
 
 
+def test_beta_installers_select_prereleases_and_reject_channel_conflicts():
+    bash = (ROOT / "installers/install.sh").read_text(encoding="utf-8")
+    powershell = (ROOT / "installers/install.ps1").read_text(encoding="utf-8")
+    assert 'prerelease"[[:space:]]*:[[:space:]]*true' in bash
+    assert 'Where-Object { -not $_.draft -and $_.prerelease }' in powershell
+    assert '$TagChannel = if ($Tag -match "-") { "beta" } else { "stable" }' in powershell
+    assert 'Release tag $Tag conflicts with the selected $Channel channel.' in powershell
+
+
 def test_installers_record_the_release_stream_and_keep_replacement_rollback():
     bash = (ROOT / "installers/install.sh").read_text(encoding="utf-8")
     powershell = (ROOT / "installers/install.ps1").read_text(encoding="utf-8")
