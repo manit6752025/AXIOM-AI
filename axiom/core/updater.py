@@ -357,6 +357,13 @@ def _installer_marker_matches_root(root: Path, metadata: dict[str, Any]) -> bool
     """Require marker and executable/venv layout to agree before trusting a channel."""
     channel = metadata.get("channel")
     try:
+        if channel == "linux_appimage":
+            application_name = metadata.get("application_name")
+            if not isinstance(application_name, str):
+                return False
+            executable = root / application_name
+            info = executable.lstat()
+            return stat.S_ISREG(info.st_mode) and bool(info.st_mode & 0o111)
         if channel == "linux_onedir":
             releases = root / "releases"
             current = root / "current"
@@ -402,8 +409,67 @@ def _installer_marker_matches_root(root: Path, metadata: dict[str, Any]) -> bool
         return False
     return False
 
+def _detect_appimage_installation() -> dict[str, Any] | None:
+    """Detect the exact AppImage file launched by the AppImage runtime."""
+    raw_path = os.environ.get("APPIMAGE")
+    if not raw_path:
+        return None
+    try:
+        candidate = Path(raw_path).expanduser()
+        info = candidate.lstat()
+        if stat.S_ISLNK(info.st_mode) or not stat.S_ISREG(info.st_mode):
+            return None
+        executable = candidate.resolve(strict=True)
+        root = executable.parent
+        if root.is_symlink() or not root.is_dir():
+            return None
+    except (OSError, RuntimeError):
+        return None
+
+    marker_name = f".{executable.name}.axiom-install.json"
+    marker = root / marker_name
+    metadata = _read_install_marker(marker)
+    if metadata is not None and (
+        metadata.get("channel") != "linux_appimage"
+        or metadata.get("application_name") != executable.name
+        or not _installer_marker_matches_root(root, metadata)
+    ):
+        metadata = None
+
+    release_tag = metadata.get("release_tag") if metadata else None
+    if release_tag is None:
+        for token in re.findall(r"v?\\d+\\.\\d+\\.\\d+(?:-[0-9A-Za-z.-]+)?", executable.name):
+            if _INSTALL_TAG_RE.fullmatch(token):
+                release_tag = token
+                break
+    release_channel = (
+        metadata.get("release_channel")
+        if metadata
+        else ("beta" if release_tag and "-" in release_tag else "stable" if release_tag else None)
+    )
+    writable = os.access(root, os.W_OK) and os.access(executable, os.W_OK)
+    return {
+        "schema_version": 1,
+        "channel": "linux_appimage",
+        "release_tag": release_tag,
+        "source_ref": metadata.get("source_ref") if metadata else release_tag,
+        "release_channel": release_channel,
+        "application_name": executable.name,
+        "label": _INSTALL_CHANNELS["linux_appimage"],
+        "update_supported": writable,
+        "install_root": str(root),
+        "executable_path": str(executable),
+        "marker_path": str(marker),
+        "detection": "appimage_environment",
+        "update_note": None if writable else "The AppImage directory is not writable by the current user.",
+    }
+
+
 def detect_installation() -> dict[str, Any]:
     """Identify the install channel without reading workspace or model data."""
+    appimage_installation = _detect_appimage_installation()
+    if appimage_installation is not None:
+        return appimage_installation
     candidates = _installation_candidates()
     for candidate in candidates:
         marker = candidate / INSTALLER_MARKER
@@ -525,9 +591,25 @@ def get_update_status(current_version: str, channel: str | None = None) -> dict[
     result["installation"] = public_installation_info(installation)
     result["update_method"] = installation["channel"]
     if result.get("update_available") and not installation.get("update_supported"):
+        notes = {
+            "source_checkout": (
+                "This installation is a source checkout. Update it with Git in the checkout; "
+                "AXIOM will not overwrite uncommitted source files."
+            ),
+            "linux_deb": (
+                "This AXIOM installation is owned by the Debian package manager. Update it "
+                "with the package manager or install the matching verified .deb; AXIOM will "
+                "not overwrite files managed by dpkg."
+            ),
+            "windows_msi": (
+                "This AXIOM installation is owned by Windows Installer. Update or reinstall "
+                "the matching AXIOM MSI; the self-updater will not replace MSI-managed files."
+            ),
+        }
         result["update_note"] = (
-            "This installation is a source checkout. Update it with Git in the checkout; "
-            "AXIOM will not overwrite uncommitted source files."
+            notes.get(installation["channel"])
+            or installation.get("update_note")
+            or "The detected installation is managed outside AXIOM. Use its original installer to update safely."
         )
     return result
 
