@@ -341,11 +341,11 @@ jobs:
           ACTUAL="$(shasum -a 256 "$HERE/axiom" | awk '{ print $1 }')"
           [[ "$EXPECTED" =~ ^[[:xdigit:]]{64}$ && "$EXPECTED" == "$ACTUAL" ]] || { echo "AXIOM binary checksum verification failed." >&2; exit 1; }
           mkdir -p "$DEST"
-          STAGED="$DEST/.axiom.new.$"
-          BACKUP="$DEST/.axiom.previous.$"
+          STAGED="$(mktemp "$DEST/.axiom.new.XXXXXX")"
+          BACKUP="$DEST/.axiom.previous.$-$RANDOM"
           MARKER="$DEST/.axiom-install.json"
-          MARKER_STAGE="$DEST/.axiom-install.json.new.$"
-          MARKER_BACKUP="$DEST/.axiom-install.json.previous.$"
+          MARKER_STAGE="$(mktemp "$DEST/.axiom-install.json.new.XXXXXX")"
+          MARKER_BACKUP="$DEST/.axiom-install.json.previous.$-$RANDOM"
           install -m 755 "$HERE/axiom" "$STAGED"
           HAD_PREVIOUS=0
           [[ -f "$DEST/axiom" ]] && HAD_PREVIOUS=1
@@ -428,6 +428,7 @@ jobs:
             Select-Object -First 1
 
           New-Item -ItemType Directory -Force out | Out-Null
+          $releaseChannel = if ($env:TAG -match "-") { "beta" } else { "stable" }
           Copy-Item $exe.FullName "out/AXIOM-$env:TAG-windows-x64.exe" -Force
 
           $bat = @"
@@ -472,7 +473,7 @@ jobs:
           `$marker = Join-Path `$targetDir ".axiom-install.json"
           `$markerStage = Join-Path `$targetDir (".axiom-install.json.new-" + [guid]::NewGuid().ToString("N"))
           `$markerBackup = Join-Path `$targetDir (".axiom-install.json.previous-" + [guid]::NewGuid().ToString("N"))
-          `$releaseChannel = if (`$env:TAG -match "-") { "beta" } else { "stable" }
+          `$releaseChannel = "$releaseChannel"
           Copy-Item -LiteralPath `$source -Destination `$staged
           `$hadPrevious = Test-Path -LiteralPath `$target
           try {
@@ -480,7 +481,7 @@ jobs:
             Move-Item -LiteralPath `$staged -Destination `$target
             & `$target --no-banner version | Out-Null
             if (`$LASTEXITCODE -ne 0) { throw "Installed executable failed its version check." }
-            `$metadata = @{ schema_version = 1; channel = "windows_exe"; release_tag = `$env:TAG; source_ref = `$env:TAG; release_channel = `$releaseChannel } | ConvertTo-Json -Compress
+            `$metadata = @{ schema_version = 1; channel = "windows_exe"; release_tag = "$env:TAG"; source_ref = "$env:TAG"; release_channel = "$releaseChannel" } | ConvertTo-Json -Compress
             [IO.File]::WriteAllText(`$markerStage, `$metadata + [Environment]::NewLine, [Text.UTF8Encoding]::new(`$false))
             if (Test-Path -LiteralPath `$marker) { Move-Item -LiteralPath `$marker -Destination `$markerBackup }
             Move-Item -LiteralPath `$markerStage -Destination `$marker
