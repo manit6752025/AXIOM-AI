@@ -3,7 +3,7 @@
 <!-- AXIOM-ROADMAP-UPDATE:START -->
 ## Product roadmap — 190 scoped deliverables
 
-This backlog expands the ten original priorities into 140 concrete,
+This backlog expands the original product priorities into 190 concrete,
 reviewable deliverables. Preserve the existing Control Center navigation,
 visual language, responsive layout, and keyboard behavior while extending its
 workflows.

@@ -61,6 +61,125 @@ def test_evaluator_reports_scan_limits_and_fully_hashes_discarded_long_rows():
     assert report["dataset_manifest"]["sha256"] == hashlib.sha256(payload).hexdigest()
 
 
+
+def test_evaluator_aggregates_privacy_safe_categorical_slices():
+    payload = (
+        b'{"prediction":"same","reference":"same","segment":"private-cohort-one"}\\n'
+        b'{"prediction":"wrong","reference":"right","segment":"private-cohort-one"}\\n'
+        b'{"prediction":"ok","reference":"ok","segment":"private-cohort-two"}\\n'
+    )
+    report = evaluate_jsonl_stream(
+        io.BytesIO(payload),
+        path="eval.jsonl",
+        file_name="eval.jsonl",
+        file_size_bytes=len(payload),
+        prediction_field="prediction",
+        reference_field="reference",
+        slice_field="segment",
+    )
+
+    slices = report["slices"]
+    assert slices["enabled"] is True
+    assert slices["field"] == "segment"
+    assert slices["max_groups"] == 20
+    assert len(slices["groups"]) == 2
+    assert all(group["id"].startswith("sha256:") for group in slices["groups"])
+    assert all(group["samples"] >= 1 for group in slices["groups"])
+    assert slices["identifiers_hashed"] is True
+    assert slices["raw_values_returned"] is False
+    assert report["counts"]["valid_samples"] == 3
+    assert report["counts"]["slice_unavailable_rows"] == 0
+    serialized = json.dumps(report)
+    assert "private-cohort-one" not in serialized
+    assert "private-cohort-two" not in serialized
+    assert '"same"' not in serialized
+    assert report["privacy"]["raw_values_persisted"] is False
+
+
+def test_evaluator_bounds_slice_cardinality_and_skips_unsafe_categories():
+    payload = (
+        b'{"prediction":"a","reference":"a","group":"one"}\\n'
+        b'{"prediction":"b","reference":"b","group":"two"}\\n'
+        b'{"prediction":"c","reference":"c","group":"three"}\\n'
+        b'{"prediction":"d","reference":"d","group":null}\\n'
+        b'{"prediction":"e","reference":"e","group":["nested"]}\\n'
+        b'{"prediction":"f","reference":"f","group":"' + b"x" * 257 + b'"}\\n'
+    )
+    report = evaluate_jsonl_stream(
+        io.BytesIO(payload),
+        path="eval.jsonl",
+        file_name="eval.jsonl",
+        file_size_bytes=len(payload),
+        prediction_field="prediction",
+        reference_field="reference",
+        slice_field="group",
+        max_slices=2,
+    )
+
+    assert report["counts"]["valid_samples"] == 6
+    assert len(report["slices"]["groups"]) == 2
+    assert report["counts"]["slice_overflow_rows"] == 1
+    assert report["counts"]["slice_unavailable_rows"] == 3
+    assert all(group["samples"] == 1 for group in report["slices"]["groups"])
+    assert "nested" not in json.dumps(report)
+
+
+def test_evaluator_rejects_unbounded_or_ambiguous_slice_configuration():
+    payload = b'{"prediction":"a","reference":"a","group":"x"}\\n'
+    arguments = {
+        "path": "eval.jsonl",
+        "file_name": "eval.jsonl",
+        "file_size_bytes": len(payload),
+        "prediction_field": "prediction",
+        "reference_field": "reference",
+    }
+    import pytest
+
+    with pytest.raises(ValueError, match="Maximum evaluation slices"):
+        evaluate_jsonl_stream(io.BytesIO(payload), **arguments, slice_field="group", max_slices=101)
+    with pytest.raises(ValueError, match="distinct"):
+        evaluate_jsonl_stream(io.BytesIO(payload), **arguments, slice_field="reference")
+
+
+def test_evaluation_api_exposes_aggregate_only_slices(tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from axiom.api.server import create_app
+
+    data_dir = tmp_path / "data"
+    data_dir.mkdir()
+    (data_dir / "sliced.jsonl").write_text(
+        '{"prediction":"good","reference":"good","cohort":"restricted-label"}\\n'
+        '{"prediction":"bad","reference":"good","cohort":"restricted-label"}\\n',
+        encoding="utf-8",
+    )
+    monkeypatch.chdir(tmp_path)
+
+    with TestClient(create_app()) as client:
+        response = client.post("/api/evaluation/runs", json={
+            "path": "sliced.jsonl",
+            "prediction_field": "prediction",
+            "reference_field": "reference",
+            "slice_field": "cohort",
+            "max_slices": 1,
+        })
+        assert response.status_code == 201, response.text
+        report = response.json()["run"]["report"]
+        assert report["slices"]["enabled"] is True
+        assert report["slices"]["max_groups"] == 1
+        assert report["slices"]["groups"][0]["samples"] == 2
+        assert "restricted-label" not in json.dumps(response.json())
+
+        invalid = client.post("/api/evaluation/runs", json={
+            "path": "sliced.jsonl",
+            "prediction_field": "prediction",
+            "reference_field": "reference",
+            "slice_field": "cohort",
+            "max_slices": 101,
+        })
+        assert invalid.status_code == 422
+
+
 def test_evaluation_store_is_immutable_except_explicit_deletion(tmp_path):
     store = EvaluationStore(tmp_path)
     run = {"schema_version": 1, "id": "run-one", "report": {"metrics": {"exact_match": 1.0}}}

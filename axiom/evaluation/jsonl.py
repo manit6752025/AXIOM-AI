@@ -15,6 +15,24 @@ MAX_EVALUATION_BYTES = 256 * 1024 * 1024
 MAX_EVALUATION_ROWS = 500_000
 MAX_EVALUATION_LINE_BYTES = 8 * 1024 * 1024
 METRIC_SCHEMA_VERSION = 1
+MAX_EVALUATION_SLICES = 100
+MAX_EVALUATION_SLICE_VALUE_CHARS = 256
+
+
+def _slice_category_digest(value: Any) -> str | None:
+    """Hash a bounded scalar category without exposing the original value."""
+    if type(value) is str:
+        if len(value) > MAX_EVALUATION_SLICE_VALUE_CHARS:
+            return None
+        kind = "string"
+    elif type(value) is bool:
+        kind = "boolean"
+    elif type(value) is int:
+        kind = "integer"
+    else:
+        return None
+    canonical = json.dumps([kind, value], ensure_ascii=True, allow_nan=False, separators=(",", ":"))
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 
 def text_pair_counts(prediction: str, reference: str) -> tuple[bool, bool, int, int, int]:
@@ -88,9 +106,20 @@ def evaluate_jsonl_stream(
     max_bytes: int = DEFAULT_MAX_BYTES,
     max_rows: int = DEFAULT_MAX_ROWS,
     max_line_bytes: int = DEFAULT_MAX_LINE_BYTES,
+    slice_field: str | None = None,
+    max_slices: int = 20,
     on_valid_pair: Callable[[int, str, str], None] | None = None,
 ) -> dict[str, Any]:
-    """Score a bounded stream and optionally report valid selected pairs in-process."""
+    """Score a bounded stream and optionally aggregate privacy-safe categorical slices."""
+    if slice_field is not None and (
+        not isinstance(slice_field, str)
+        or not slice_field.strip()
+        or len(slice_field) > 160
+        or slice_field in {prediction_field, reference_field}
+    ):
+        raise ValueError("Slice field must be a distinct non-empty field name no longer than 160 characters.")
+    if type(max_slices) is not int or not 1 <= max_slices <= MAX_EVALUATION_SLICES:
+        raise ValueError(f"Maximum evaluation slices must be between 1 and {MAX_EVALUATION_SLICES}.")
     _validate_options(
         file_size_bytes=file_size_bytes,
         prediction_field=prediction_field,
@@ -121,6 +150,9 @@ def evaluate_jsonl_stream(
     prediction_tokens = 0
     reference_tokens = 0
     overlapping_tokens = 0
+    slice_accumulators: dict[str, dict[str, int]] = {}
+    slice_unavailable_rows = 0
+    slice_overflow_rows = 0
     truncation_reasons: set[str] = set()
 
     def digest_comparison_row(row_index: int, status: str, sample: Any = None) -> None:
@@ -213,6 +245,31 @@ def evaluate_jsonl_stream(
         row_counts = text_pair_counts(prediction, reference)
         if on_valid_pair is not None:
             on_valid_pair(lines_scanned, prediction, reference)
+        if slice_field is not None:
+            category_digest = _slice_category_digest(row.get(slice_field))
+            if category_digest is None:
+                slice_unavailable_rows += 1
+            else:
+                slice_counts = slice_accumulators.get(category_digest)
+                if slice_counts is None and len(slice_accumulators) >= max_slices:
+                    slice_overflow_rows += 1
+                else:
+                    if slice_counts is None:
+                        slice_counts = {
+                            "valid_samples": 0,
+                            "exact_matches": 0,
+                            "normalized_exact_matches": 0,
+                            "prediction_tokens": 0,
+                            "reference_tokens": 0,
+                            "overlapping_tokens": 0,
+                        }
+                        slice_accumulators[category_digest] = slice_counts
+                    slice_counts["valid_samples"] += 1
+                    slice_counts["exact_matches"] += int(row_counts[0])
+                    slice_counts["normalized_exact_matches"] += int(row_counts[1])
+                    slice_counts["prediction_tokens"] += row_counts[2]
+                    slice_counts["reference_tokens"] += row_counts[3]
+                    slice_counts["overlapping_tokens"] += row_counts[4]
         valid_samples += 1
         exact_matches += row_counts[0]
         normalized_exact_matches += row_counts[1]
@@ -264,6 +321,7 @@ def evaluate_jsonl_stream(
             "reference": reference_field,
             "split": split_field,
             "selected_split": split_value,
+            "slice": slice_field,
         },
         "counts": {
             "lines_scanned": lines_scanned,
@@ -274,8 +332,32 @@ def evaluate_jsonl_stream(
             "missing_value_rows": missing_value_rows,
             "non_string_value_rows": non_string_value_rows,
             "filtered_split_rows": filtered_split_rows,
+            "slice_unavailable_rows": slice_unavailable_rows,
+            "slice_overflow_rows": slice_overflow_rows,
         },
         "metrics": metrics,
+        "slices": {
+            "enabled": slice_field is not None,
+            "field": slice_field,
+            "max_groups": max_slices if slice_field is not None else 0,
+            "groups": [
+                {
+                    "id": f"sha256:{category_digest}",
+                    "samples": values["valid_samples"],
+                    "metrics": aggregate_text_metrics(
+                        valid_samples=values["valid_samples"],
+                        exact_matches=values["exact_matches"],
+                        normalized_exact_matches=values["normalized_exact_matches"],
+                        prediction_tokens=values["prediction_tokens"],
+                        reference_tokens=values["reference_tokens"],
+                        overlapping_tokens=values["overlapping_tokens"],
+                    ),
+                }
+                for category_digest, values in sorted(slice_accumulators.items())
+            ],
+            "identifiers_hashed": True,
+            "raw_values_returned": False,
+        },
         "confidence_intervals": {
             "confidence_level": 0.95,
             "method": "Wilson score interval",
