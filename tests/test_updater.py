@@ -499,3 +499,127 @@ def test_update_dispatcher_carries_selected_channel_into_installer_metadata(monk
     assert captured[0][1]["release_channel"] == "stable"
 
 
+
+
+def test_update_cli_check_uses_detected_channel_without_installing(monkeypatch):
+    from typer.testing import CliRunner
+
+    from axiom.cli.main import app
+
+    captured = []
+    monkeypatch.setattr(
+        updater,
+        "get_update_status",
+        lambda version, channel=None: captured.append((version, channel)) or {
+            "channel": "stable",
+            "current_version": "0.3.0",
+            "latest_version": "0.4.0",
+            "update_available": True,
+            "release": {"tag_name": "v0.4.0", "name": "AXIOM 0.4.0", "html_url": "https://example.invalid"},
+            "installation": {
+                "channel": "python_environment",
+                "label": "Python package environment",
+                "release_tag": "0.3.0",
+                "release_channel": "stable",
+                "update_supported": True,
+                "detection": "active_python_interpreter",
+            },
+            "update_method": "python_environment",
+        },
+    )
+    monkeypatch.setattr(
+        updater,
+        "download_and_install_for_installation",
+        lambda *args, **kwargs: pytest.fail("check-only must never install"),
+    )
+
+    result = CliRunner().invoke(app, ["update", "--check"])
+    assert result.exit_code == 0, result.output
+    assert captured[0][1] is None
+    assert "stable" in result.output.lower()
+    assert "Update available" in result.output
+    assert "Check complete" in result.output
+
+
+def test_update_cli_auto_passes_detected_channel_to_dispatcher(monkeypatch):
+    from typer.testing import CliRunner
+
+    from axiom.cli.main import app
+
+    monkeypatch.setattr(
+        updater,
+        "get_update_status",
+        lambda version, channel=None: {
+            "channel": "stable",
+            "current_version": "0.3.0",
+            "latest_version": "0.4.0",
+            "update_available": True,
+            "release": {"tag_name": "v0.4.0"},
+            "installation": {
+                "channel": "windows_exe",
+                "label": "Windows standalone executable",
+                "release_tag": "v0.3.0",
+                "release_channel": "stable",
+                "update_supported": True,
+                "detection": "installer_marker",
+            },
+            "update_method": "windows_exe",
+        },
+    )
+    calls = []
+    monkeypatch.setattr(
+        updater,
+        "download_and_install_for_installation",
+        lambda version, installation=None, *, release_channel=None: calls.append(
+            (version, release_channel)
+        ) or {
+            "installed_version": version,
+            "distribution": "windows_exe",
+            "user_data_preserved": True,
+            "restart_required": True,
+            "activation": "scheduled_after_process_exit",
+        },
+    )
+
+    result = CliRunner().invoke(app, ["update", "--auto"])
+    assert result.exit_code == 0, result.output
+    assert calls == [("0.4.0", "stable")]
+    assert "scheduled" in result.output.lower() or "staged" in result.output.lower()
+
+
+def test_update_cli_refuses_automatic_source_checkout_mutation(monkeypatch):
+    from typer.testing import CliRunner
+
+    from axiom.cli.main import app
+
+    monkeypatch.setattr(
+        updater,
+        "get_update_status",
+        lambda version, channel=None: {
+            "channel": "beta",
+            "current_version": "0.3.0-beta.8",
+            "latest_version": "0.4.0-beta.1",
+            "update_available": True,
+            "release": {"tag_name": "v0.4.0-beta.1"},
+            "installation": {
+                "channel": "source_checkout",
+                "label": "Pinned or local source checkout",
+                "release_tag": "v0.3.0-beta.8",
+                "release_channel": "beta",
+                "update_supported": False,
+                "detection": "installer_marker",
+            },
+            "update_method": "source_checkout",
+            "update_note": "Update the checkout with Git; local modifications are preserved.",
+        },
+    )
+    monkeypatch.setattr(
+        updater,
+        "download_and_install_for_installation",
+        lambda *args, **kwargs: pytest.fail("source checkouts must not be overwritten"),
+    )
+    result = CliRunner().invoke(app, ["update", "--auto"])
+    assert result.exit_code != 0
+    assert "local modifications" in result.output
+
+
