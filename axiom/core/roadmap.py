@@ -15,8 +15,15 @@ _HEADING = re.compile(r"^###\s+(.+?)\s*$")
 _DECLARED_TOTAL = re.compile(r"^##\s+Product roadmap\s+—\s+(\d+)\s+scoped deliverables\s*$", re.MULTILINE)
 _ALLOWED = {
     "Implemented; tests passing": "implemented",
+    "Implemented; publication gated": "implemented",
+    "Implemented; physical hardware validation pending": "implemented",
+    "Implemented; CodeQL disposition pending": "implemented",
+    "Implemented; current-head and controlled scanner validation pending": "implemented",
+    "Implemented; tests passing; code-scan review pending": "implemented",
     "Planned": "planned",
     "In progress; validation pending": "in_progress",
+    "In progress; validation and registry publication pending": "in_progress",
+    "In progress; registry publication pending": "in_progress",
     "In progress": "in_progress",
 }
 
