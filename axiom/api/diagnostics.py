@@ -1,9 +1,11 @@
 """Workspace diagnostics and privacy-preserving support bundle API."""
 from __future__ import annotations
 
+from typing import Literal
+
 from fastapi import APIRouter, HTTPException, Query
 from fastapi.responses import Response
-from pydantic import BaseModel, ConfigDict, Field, Literal
+from pydantic import BaseModel, ConfigDict, Field
 
 from axiom.core.diagnostics import create_support_bundle, diagnose_workspace
 from axiom.core.workspace_context import active_workspace_root
