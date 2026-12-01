@@ -43,11 +43,16 @@ def test_roadmap_audit_endpoint_returns_live_source_statuses(tmp_path: Path, mon
     rows = [
         "# Roadmap",
         "<!-- AXIOM-ROADMAP-UPDATE:START -->",
+        "## Product roadmap — 190 scoped deliverables",
         "### 01 · Platform foundation",
     ]
     for number in range(1, 141):
         status = "Implemented; tests passing" if number <= 29 else "In progress; validation pending" if number <= 51 else "Planned"
         rows.append(f"- [R{number:03d} · {status}] Example deliverable {number}.")
+    rows.extend(
+        f"- [R{number:03d} · {'In progress; validation pending' if number <= 142 else 'Planned'}] Expanded deliverable {number}."
+        for number in range(141, 191)
+    )
     rows.append("<!-- AXIOM-ROADMAP-UPDATE:END -->")
     roadmap.write_text("\n".join(rows) + "\n", encoding="utf-8")
     monkeypatch.chdir(tmp_path)
@@ -58,16 +63,17 @@ def test_roadmap_audit_endpoint_returns_live_source_statuses(tmp_path: Path, mon
     assert response.status_code == 200
     payload = response.json()
     assert payload["integrity"]["ok"] is True
-    assert payload["total"] == 140
-    assert payload["counts"] == {"implemented": 29, "in_progress": 22, "planned": 89, "unknown": 0}
+    assert payload["total"] == 190
+    assert payload["counts"] == {"implemented": 29, "in_progress": 24, "planned": 137, "unknown": 0}
     assert payload["items"][0]["id"] == "R001"
-    assert payload["items"][-1]["id"] == "R140"
+    assert payload["items"][-1]["id"] == "R190"
 
 
 def test_roadmap_audit_endpoint_does_not_accept_arbitrary_file_paths(tmp_path: Path, monkeypatch):
     current = tmp_path / "ROADMAP.md"
     current.write_text("""# Roadmap
 <!-- AXIOM-ROADMAP-UPDATE:START -->
+## Product roadmap — 1 scoped deliverables
 ### Current workspace
 - [R001 · Planned] Local workspace marker
 <!-- AXIOM-ROADMAP-UPDATE:END -->
@@ -75,6 +81,7 @@ def test_roadmap_audit_endpoint_does_not_accept_arbitrary_file_paths(tmp_path: P
     other = tmp_path / "private.md"
     other.write_text("""# Private
 <!-- AXIOM-ROADMAP-UPDATE:START -->
+## Product roadmap — 1 scoped deliverables
 ### Private file
 - [R001 · Planned] Must never be returned from arbitrary path input
 <!-- AXIOM-ROADMAP-UPDATE:END -->
