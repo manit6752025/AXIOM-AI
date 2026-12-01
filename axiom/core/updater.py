@@ -342,10 +342,17 @@ def _installer_marker_matches_root(root: Path, metadata: dict[str, Any]) -> bool
         if channel == "linux_onedir":
             releases = root / "releases"
             current = root / "current"
+            if releases.is_symlink() or not releases.is_dir() or not current.is_symlink():
+                return False
+            resolved_releases = releases.resolve(strict=True)
+            resolved_current = current.resolve(strict=True)
+            executable = resolved_current / "AXIOM"
+            executable_info = executable.lstat()
             return (
-                not releases.is_symlink()
-                and releases.is_dir()
-                and current.is_symlink()
+                resolved_current.is_dir()
+                and resolved_current.parent == resolved_releases
+                and stat.S_ISREG(executable_info.st_mode)
+                and bool(executable_info.st_mode & 0o111)
             )
         if channel == "windows_exe":
             executable = root / "AXIOM.exe"
