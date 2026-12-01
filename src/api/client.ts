@@ -1630,6 +1630,7 @@ export type WorkspaceEvaluationRun = {
       reference: string;
       split: string | null;
       selected_split: string | null;
+      slice?: string | null;
     };
     counts: {
       lines_scanned: number;
@@ -1640,6 +1641,26 @@ export type WorkspaceEvaluationRun = {
       missing_value_rows: number;
       non_string_value_rows: number;
       filtered_split_rows: number;
+      slice_unavailable_rows?: number;
+      slice_overflow_rows?: number;
+    };
+    slices?: {
+      enabled: boolean;
+      field: string | null;
+      max_groups: number;
+      groups: Array<{
+        id: string;
+        samples: number;
+        metrics: {
+          exact_match: number;
+          normalized_exact_match: number;
+          token_precision_micro: number;
+          token_recall_micro: number;
+          token_f1_micro: number;
+        };
+      }>;
+      identifiers_hashed: true;
+      raw_values_returned: false;
     };
     metrics: {
       exact_match: number;
@@ -3001,6 +3022,8 @@ export const axiomApi = {
     reference_field: string;
     split_field?: string;
     split_value?: string;
+    slice_field?: string;
+    max_slices?: number;
     model_label?: string;
     experiment_id?: string;
     baseline?: boolean;

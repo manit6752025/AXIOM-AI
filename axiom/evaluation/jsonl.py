@@ -251,10 +251,18 @@ def evaluate_jsonl_stream(
                 slice_unavailable_rows += 1
             else:
                 slice_counts = slice_accumulators.get(category_digest)
-                if slice_counts is None and len(slice_accumulators) >= max_slices:
-                    slice_overflow_rows += 1
-                else:
-                    if slice_counts is None:
+                if slice_counts is None:
+                    if len(slice_accumulators) >= max_slices:
+                        # Retain the lexicographically smallest opaque IDs. This
+                        # deterministic hash-ranked sample is independent of row
+                        # order and never favours early dataset categories.
+                        largest_digest = max(slice_accumulators)
+                        if category_digest < largest_digest:
+                            evicted = slice_accumulators.pop(largest_digest)
+                            slice_overflow_rows += evicted["valid_samples"]
+                        else:
+                            slice_overflow_rows += 1
+                    if category_digest in slice_accumulators or len(slice_accumulators) < max_slices:
                         slice_counts = {
                             "valid_samples": 0,
                             "exact_matches": 0,
@@ -264,6 +272,7 @@ def evaluate_jsonl_stream(
                             "overlapping_tokens": 0,
                         }
                         slice_accumulators[category_digest] = slice_counts
+                if slice_counts is not None:
                     slice_counts["valid_samples"] += 1
                     slice_counts["exact_matches"] += int(row_counts[0])
                     slice_counts["normalized_exact_matches"] += int(row_counts[1])
@@ -340,6 +349,7 @@ def evaluate_jsonl_stream(
             "enabled": slice_field is not None,
             "field": slice_field,
             "max_groups": max_slices if slice_field is not None else 0,
+            "selection_method": "lowest_sha256_category_ids",
             "groups": [
                 {
                     "id": f"sha256:{category_digest}",
@@ -911,6 +921,7 @@ def compare_to_baseline(
         baseline_fields.get("reference") != current_fields.get("reference")
         or baseline_fields.get("split") != current_fields.get("split")
         or baseline_fields.get("selected_split") != current_fields.get("selected_split")
+        or baseline_fields.get("slice") != current_fields.get("slice")
     ):
         raise BaselineCorpusMismatchError("evaluation_configuration_mismatch")
     baseline_comparison_digest = baseline_manifest.get("comparison_corpus_sha256")
