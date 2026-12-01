@@ -4,7 +4,8 @@ set -euo pipefail
 # AXIOM installer contract
 #
 #   AXIOM_RELEASE_TAG   Optional exact release tag, for example v0.3.0-beta.6.
-#                       When unset, the newest published non-draft GitHub release is selected.
+#                       The tag determines beta/stable unless CHANNEL is explicit.
+#   AXIOM_RELEASE_CHANNEL beta or stable; defaults to beta when no tag is pinned.
 #   AXIOM_SOURCE_REF    Optional custom Git ref for source installs. Custom
 #                       refs are recorded as manual source checkouts.
 #   AXIOM_INSTALL_DIR   User-scoped runtime/cache directory. Defaults to
@@ -20,6 +21,7 @@ USER_HOME="${HOME:-}"
 INSTALL_DIR="${AXIOM_INSTALL_DIR:-${USER_HOME}/.local/share/axiom}"
 BIN_DIR="${AXIOM_BIN_DIR:-${USER_HOME}/.local/bin}"
 REQUESTED_TAG="${AXIOM_RELEASE_TAG:-}"
+REQUESTED_CHANNEL="${AXIOM_RELEASE_CHANNEL:-}"
 SOURCE_REF_OVERRIDE="${AXIOM_SOURCE_REF:-}"
 DOWNLOAD_DIR=""
 AXIOM_BIN=""
@@ -38,6 +40,7 @@ Usage:
 
 Optional environment overrides:
   AXIOM_RELEASE_TAG=v0.3.0-beta.6  Install one exact GitHub release.
+  AXIOM_RELEASE_CHANNEL=stable      Select the latest stable release (default beta).
   AXIOM_SOURCE_REF=my-branch        Custom Git ref; custom refs update manually.
   AXIOM_INSTALL_DIR=/path/to/data   User-scoped runtime and release storage.
   AXIOM_BIN_DIR=/path/to/bin        Directory receiving the axiom symlink.
@@ -73,6 +76,17 @@ valid_release_tag() {
 if [[ -n "$REQUESTED_TAG" ]] && ! valid_release_tag "$REQUESTED_TAG"; then
   die "AXIOM_RELEASE_TAG must look like v0.3.0-beta.6 (received '$REQUESTED_TAG')"
 fi
+if [[ -n "$REQUESTED_CHANNEL" && "$REQUESTED_CHANNEL" != "beta" && "$REQUESTED_CHANNEL" != "stable" ]]; then
+  die "AXIOM_RELEASE_CHANNEL must be beta or stable (received '$REQUESTED_CHANNEL')"
+fi
+if [[ -n "$REQUESTED_TAG" ]]; then
+  INFERRED_CHANNEL="stable"
+  [[ "$REQUESTED_TAG" == *-* ]] && INFERRED_CHANNEL="beta"
+  RELEASE_CHANNEL="${REQUESTED_CHANNEL:-$INFERRED_CHANNEL}"
+  [[ "$RELEASE_CHANNEL" == "$INFERRED_CHANNEL" ]] || die "AXIOM_RELEASE_CHANNEL conflicts with pinned release $REQUESTED_TAG"
+else
+  RELEASE_CHANNEL="${REQUESTED_CHANNEL:-beta}"
+fi
 
 cleanup_download() {
   if [[ -n "$DOWNLOAD_DIR" && -d "$DOWNLOAD_DIR" ]]; then
@@ -105,7 +119,11 @@ download_file() {
 
 latest_release_tag() {
   local response="$DOWNLOAD_DIR/releases.json"
-  download_file "https://api.github.com/repos/$REPO/releases?per_page=20" "$response"
+  local endpoint="https://api.github.com/repos/$REPO/releases?per_page=20"
+  if [[ "$RELEASE_CHANNEL" == "stable" ]]; then
+    endpoint="https://api.github.com/repos/$REPO/releases/latest"
+  fi
+  download_file "$endpoint" "$response"
   awk '
     /"tag_name"[[:space:]]*:/ {
       line = $0
@@ -208,8 +226,7 @@ write_install_marker() {
   local channel="$1"
   local tag="$2"
   local source_ref="$3"
-  local release_channel="stable"
-  [[ "$tag" == *-* ]] && release_channel="beta"
+  local release_channel="$RELEASE_CHANNEL"
   valid_release_tag "$tag" || die "refusing to record an invalid AXIOM release tag"
   valid_source_ref "$source_ref" || die "refusing to record an unsafe AXIOM source ref"
   case "$channel" in
