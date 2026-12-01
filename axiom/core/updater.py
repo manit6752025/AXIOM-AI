@@ -9,10 +9,15 @@ import hashlib
 import hmac
 import io
 import json
+import os
 import re
+import shutil
+import stat
 import subprocess
 import sys
+import tarfile
 import tempfile
+import uuid
 import zipfile
 from email.parser import BytesParser
 from pathlib import Path
@@ -256,7 +261,516 @@ def download_and_install(version: str) -> dict[str, Any]:
     }
 
 
+INSTALLER_MARKER = ".axiom-install.json"
+MAX_RELEASE_ASSET_BYTES = 1024 * 1024 * 1024
+MAX_RELEASE_ARCHIVE_MEMBERS = 30_000
+MAX_RELEASE_UNPACKED_BYTES = 8 * 1024 * 1024 * 1024
+_INSTALL_CHANNELS = {
+    "linux_onedir": "Linux standalone bundle",
+    "windows_exe": "Windows standalone executable",
+    "python_venv_source": "Python virtual environment (release source)",
+    "python_environment": "Python package environment",
+    "source_checkout": "Source checkout",
+    "unknown": "Unrecognised installation",
+}
+_INSTALL_TAG_RE = re.compile(r"^v?\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$")
+_SOURCE_REF_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/-]{0,159}$")
+
+
+def _read_install_marker(marker: Path) -> dict[str, Any] | None:
+    """Read a small, regular, non-symlink installer marker from a trusted app path."""
+    try:
+        info = marker.lstat()
+        if stat.S_ISLNK(info.st_mode) or not stat.S_ISREG(info.st_mode) or info.st_size > 16 * 1024:
+            return None
+        payload = json.loads(marker.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, json.JSONDecodeError, RecursionError):
+        return None
+    if not isinstance(payload, dict) or payload.get("schema_version") != 1:
+        return None
+    channel = payload.get("channel")
+    if channel not in {"linux_onedir", "windows_exe", "python_venv_source"}:
+        return None
+    tag = payload.get("release_tag")
+    if not isinstance(tag, str) or not _INSTALL_TAG_RE.fullmatch(tag):
+        return None
+    source_ref = payload.get("source_ref")
+    if source_ref is not None and (
+        not isinstance(source_ref, str)
+        or not _SOURCE_REF_RE.fullmatch(source_ref)
+        or ".." in source_ref.split("/")
+    ):
+        return None
+    return {
+        "schema_version": 1,
+        "channel": channel,
+        "release_tag": tag,
+        "source_ref": source_ref,
+    }
+
+
+def _installation_candidates() -> list[Path]:
+    candidates: list[Path] = []
+    for value in (sys.argv[0] if sys.argv else "", sys.executable, __file__):
+        if not value:
+            continue
+        try:
+            path = Path(value).expanduser().resolve(strict=False)
+        except (OSError, RuntimeError):
+            continue
+        candidates.extend((path, *path.parents))
+    # Keep the scan narrow: the app executable and its nearby install root are
+    # enough, and we never walk arbitrary directories or the current workspace.
+    unique: list[Path] = []
+    seen: set[str] = set()
+    for candidate in candidates:
+        key = os.path.normcase(str(candidate))
+        if key not in seen:
+            seen.add(key)
+            unique.append(candidate)
+    return unique
+
+
+def detect_installation() -> dict[str, Any]:
+    """Identify the install channel without reading workspace or model data."""
+    candidates = _installation_candidates()
+    for candidate in candidates:
+        marker = candidate / INSTALLER_MARKER
+        metadata = _read_install_marker(marker)
+        if metadata is not None:
+            channel = metadata["channel"]
+            return {
+                **metadata,
+                "label": _INSTALL_CHANNELS[channel],
+                "update_supported": True,
+                "install_root": str(candidate),
+                "marker_path": str(marker),
+                "detection": "installer_marker",
+            }
+
+    executable = Path(sys.argv[0]).expanduser() if sys.argv and sys.argv[0] else Path(sys.executable)
+    try:
+        resolved_executable = executable.resolve(strict=False)
+    except (OSError, RuntimeError):
+        resolved_executable = executable
+    for parent in resolved_executable.parents:
+        if parent.name == "AXIOM" and parent.parent.parent.name == "releases":
+            install_root = parent.parent.parent.parent
+            tag = parent.parent.name
+            if _INSTALL_TAG_RE.fullmatch(tag):
+                channel = "linux_onedir"
+                return {
+                    "schema_version": 1,
+                    "channel": channel,
+                    "release_tag": tag,
+                    "source_ref": tag,
+                    "label": _INSTALL_CHANNELS[channel],
+                    "update_supported": True,
+                    "install_root": str(install_root),
+                    "marker_path": str(install_root / INSTALLER_MARKER),
+                    "detection": "versioned_release_layout",
+                }
+    if resolved_executable.name.casefold() == "axiom.exe" and sys.platform == "win32":
+        channel = "windows_exe"
+        return {
+            "schema_version": 1,
+            "channel": channel,
+            "release_tag": None,
+            "source_ref": None,
+            "label": _INSTALL_CHANNELS[channel],
+            "update_supported": True,
+            "install_root": str(resolved_executable.parent),
+            "marker_path": str(resolved_executable.parent / INSTALLER_MARKER),
+            "detection": "windows_executable_layout",
+        }
+
+    if sys.prefix != getattr(sys, "base_prefix", sys.prefix):
+        prefix = Path(sys.prefix).resolve(strict=False)
+        if prefix.name.casefold() == "venv" and prefix.parent.name.casefold() in {"axiom", "axiom-ai"}:
+            channel = "python_venv_source"
+            return {
+                "schema_version": 1,
+                "channel": channel,
+                "release_tag": None,
+                "source_ref": None,
+                "label": _INSTALL_CHANNELS[channel],
+                "update_supported": True,
+                "install_root": str(prefix.parent),
+                "marker_path": str(prefix.parent / INSTALLER_MARKER),
+                "detection": "legacy_source_venv_layout",
+            }
+
+    # A source checkout is intentionally not mutated by the self-updater.
+    for candidate in candidates:
+        if (candidate / ".git").exists() and (candidate / "pyproject.toml").is_file():
+            return {
+                "schema_version": 1,
+                "channel": "source_checkout",
+                "release_tag": None,
+                "source_ref": None,
+                "label": _INSTALL_CHANNELS["source_checkout"],
+                "update_supported": False,
+                "install_root": str(candidate),
+                "marker_path": None,
+                "detection": "git_checkout",
+            }
+
+    channel = "python_environment"
+    return {
+        "schema_version": 1,
+        "channel": channel,
+        "release_tag": None,
+        "source_ref": None,
+        "label": _INSTALL_CHANNELS[channel],
+        "update_supported": True,
+        "install_root": None,
+        "marker_path": None,
+        "detection": "active_python_interpreter",
+    }
+
+
+def public_installation_info(installation: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Return safe installation metadata without exposing local filesystem paths."""
+    detected = installation if installation is not None else detect_installation()
+    channel = detected.get("channel", "unknown")
+    return {
+        "channel": channel if channel in _INSTALL_CHANNELS else "unknown",
+        "label": _INSTALL_CHANNELS.get(channel, _INSTALL_CHANNELS["unknown"]),
+        "release_tag": detected.get("release_tag"),
+        "source_ref": detected.get("source_ref"),
+        "update_supported": detected.get("update_supported") is True,
+        "detection": detected.get("detection", "unknown"),
+    }
+
+
+def get_update_status(current_version: str, channel: str = "beta") -> dict[str, Any]:
+    """Combine release discovery with the detected installation/update strategy."""
+    installation = detect_installation()
+    result = check_for_update(current_version, channel=channel)
+    result["installation"] = public_installation_info(installation)
+    result["update_method"] = installation["channel"]
+    if result.get("update_available") and not installation.get("update_supported"):
+        result["update_note"] = (
+            "This installation is a source checkout. Update it with Git in the checkout; "
+            "AXIOM will not overwrite uncommitted source files."
+        )
+    return result
+
+
+def _fetch_release_by_tag(tag: str) -> dict[str, Any]:
+    if not isinstance(tag, str) or not _INSTALL_TAG_RE.fullmatch(tag):
+        raise UpdateError("Invalid AXIOM release tag.")
+    url = f"https://api.github.com/repos/manit6752025/AXIOM-AI/releases/tags/{quote(tag, safe='')}"
+    payload = _read_url(url, max_bytes=4 * 1024 * 1024)
+    try:
+        result = json.loads(payload)
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        raise UpdateError("GitHub returned invalid release metadata.") from None
+    if not isinstance(result, dict) or result.get("draft") is True:
+        raise UpdateError("The requested AXIOM release is not published.")
+    return result
+
+
+def _release_asset_bytes(tag: str, asset_name: str, *, max_bytes: int) -> tuple[bytes, str]:
+    release = _fetch_release_by_tag(tag)
+    assets = release.get("assets")
+    if not isinstance(assets, list) or not any(
+        isinstance(asset, dict) and asset.get("name") == asset_name
+        for asset in assets
+    ):
+        raise UpdateError(f"AXIOM release {tag} does not contain the expected {asset_name} asset.")
+    base = f"https://github.com/manit6752025/AXIOM-AI/releases/download/{quote(tag, safe='')}"
+    sums = _read_url(f"{base}/SHA256SUMS", max_bytes=4 * 1024 * 1024)
+    try:
+        sums_text = sums.decode("utf-8")
+    except UnicodeDecodeError:
+        raise UpdateError("Release SHA256SUMS is not UTF-8 text.") from None
+    match = re.search(
+        rf"^([a-fA-F0-9]{{64}})[ \t]+\*?{re.escape(asset_name)}[ \t]*$",
+        sums_text,
+        re.MULTILINE,
+    )
+    if match is None:
+        raise UpdateError(f"Release SHA256SUMS does not contain a valid checksum for {asset_name}.")
+    payload = _read_url(f"{base}/{quote(asset_name, safe='')}", max_bytes=max_bytes, timeout=120.0)
+    actual = hashlib.sha256(payload).hexdigest()
+    if not hmac.compare_digest(actual, match.group(1).lower()):
+        raise UpdateError(f"Downloaded release asset failed SHA-256 verification: {asset_name}.")
+    return payload, actual
+
+
+def _write_install_marker(root: Path, *, channel: str, tag: str, source_ref: str | None = None) -> None:
+    if channel not in {"linux_onedir", "windows_exe", "python_venv_source"} or not _INSTALL_TAG_RE.fullmatch(tag):
+        raise UpdateError("Refusing to write invalid installer metadata.")
+    if source_ref is not None and (
+        not _SOURCE_REF_RE.fullmatch(source_ref) or ".." in source_ref.split("/")
+    ):
+        raise UpdateError("Refusing to write an unsafe source reference.")
+    marker = root / INSTALLER_MARKER
+    if marker.is_symlink():
+        raise UpdateError("Refusing to replace a symbolic-link installer marker.")
+    payload = {
+        "schema_version": 1,
+        "channel": channel,
+        "release_tag": tag,
+        "source_ref": source_ref or tag,
+    }
+    temporary = root / f".{INSTALLER_MARKER}.{uuid.uuid4().hex}.tmp"
+    try:
+        root.mkdir(parents=True, exist_ok=True)
+        with temporary.open("x", encoding="utf-8") as stream:
+            json.dump(payload, stream, sort_keys=True, separators=(",", ":"))
+            stream.write("\n")
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.chmod(temporary, 0o600)
+        os.replace(temporary, marker)
+    except OSError as exc:
+        raise UpdateError(f"Could not record the AXIOM install channel safely: {exc}.") from None
+    finally:
+        try:
+            temporary.unlink(missing_ok=True)
+        except OSError:
+            pass
+
+
+def _extract_linux_bundle(payload: bytes, destination: Path) -> Path:
+    """Extract a small set of regular files from a verified bundle without links."""
+    destination.mkdir(parents=True, exist_ok=False)
+    total_bytes = 0
+    seen: set[str] = set()
+    try:
+        with tarfile.open(fileobj=io.BytesIO(payload), mode="r:gz") as archive:
+            members = archive.getmembers()
+            if len(members) > MAX_RELEASE_ARCHIVE_MEMBERS:
+                raise UpdateError("The Linux release archive contains too many entries.")
+            for member in members:
+                name = member.name
+                path = Path(*name.split("/"))
+                if (
+                    not name
+                    or name.startswith("/")
+                    or "\\" in name
+                    or any(part in {"", ".", ".."} for part in name.split("/"))
+                    or not path.parts
+                    or path.parts[0] != "AXIOM"
+                    or name in seen
+                ):
+                    raise UpdateError("The Linux release archive contains an unsafe or duplicate path.")
+                seen.add(name)
+                if member.issym() or member.islnk() or not (member.isdir() or member.isfile()):
+                    raise UpdateError("The Linux release archive contains a link or special file.")
+                if member.size < 0:
+                    raise UpdateError("The Linux release archive contains an invalid file size.")
+                total_bytes += member.size
+                if total_bytes > MAX_RELEASE_UNPACKED_BYTES:
+                    raise UpdateError("The Linux release archive exceeds its unpacked size limit.")
+                target = destination.joinpath(*path.parts)
+                if member.isdir():
+                    target.mkdir(parents=True, exist_ok=True)
+                    continue
+                target.parent.mkdir(parents=True, exist_ok=True)
+                source = archive.extractfile(member)
+                if source is None:
+                    raise UpdateError("The Linux release archive contains an unreadable file.")
+                with source, target.open("xb") as output:
+                    shutil.copyfileobj(source, output, length=1024 * 1024)
+                os.chmod(target, 0o755 if member.mode & 0o111 else 0o644)
+    except (tarfile.TarError, OSError, EOFError) as exc:
+        if isinstance(exc, UpdateError):
+            raise
+        raise UpdateError(f"The verified Linux release archive could not be safely extracted: {exc}.") from None
+    executable = destination / "AXIOM" / "AXIOM"
+    try:
+        executable_info = executable.lstat()
+    except OSError:
+        raise UpdateError("The Linux release archive is missing its AXIOM executable.") from None
+    if not stat.S_ISREG(executable_info.st_mode) or not executable_info.st_mode & 0o111:
+        raise UpdateError("The Linux release archive contains an invalid AXIOM executable.")
+    return destination / "AXIOM"
+
+
+def _install_linux_bundle(version: str, installation: dict[str, Any]) -> dict[str, Any]:
+    tag = version if version.startswith("v") else f"v{version}"
+    root_value = installation.get("install_root")
+    if not isinstance(root_value, str) or not root_value:
+        raise UpdateError("Could not locate the managed AXIOM Linux installation directory.")
+    root = Path(root_value)
+    if root.is_symlink() or not root.is_dir():
+        raise UpdateError("The managed AXIOM installation directory is not a safe directory.")
+    releases = root / "releases"
+    if releases.is_symlink():
+        raise UpdateError("The managed AXIOM releases directory must not be a symbolic link.")
+    releases.mkdir(parents=True, exist_ok=True)
+    new_release = releases / tag
+    if new_release.exists() or new_release.is_symlink():
+        raise UpdateError(f"AXIOM release directory already exists: {tag}. Remove it manually before retrying.")
+    asset_name = f"AXIOM-{tag}-linux-x64.tar.gz"
+    payload, digest = _release_asset_bytes(tag, asset_name, max_bytes=MAX_RELEASE_ASSET_BYTES)
+    staging_root = Path(tempfile.mkdtemp(prefix=".axiom-update-", dir=root))
+    try:
+        extracted = _extract_linux_bundle(payload, staging_root / "extracted")
+        os.replace(extracted, new_release)
+        current = root / "current"
+        if current.exists() and not current.is_symlink():
+            raise UpdateError("The managed AXIOM current path is not a symbolic link; refusing to replace it.")
+        next_link = root / f".current-{uuid.uuid4().hex}"
+        try:
+            os.symlink(str(new_release), next_link, target_is_directory=True)
+            os.replace(next_link, current)
+        finally:
+            next_link.unlink(missing_ok=True)
+        _write_install_marker(root, channel="linux_onedir", tag=tag, source_ref=tag)
+    except (OSError, UpdateError) as exc:
+        if new_release.exists() and not (root / "current").resolve(strict=False) == new_release:
+            shutil.rmtree(new_release, ignore_errors=True)
+        if isinstance(exc, UpdateError):
+            raise
+        raise UpdateError(f"Could not activate the verified Linux release: {exc}.") from None
+    finally:
+        shutil.rmtree(staging_root, ignore_errors=True)
+    return {
+        "installed_version": tag.removeprefix("v"),
+        "distribution": "linux_onedir",
+        "verified_sha256": digest,
+        "user_data_preserved": True,
+        "restart_required": True,
+        "activation": "atomic_symlink_swap",
+    }
+
+
+def _powershell_literal(value: str) -> str:
+    return "'" + value.replace("'", "''") + "'"
+
+
+def _install_windows_executable(version: str, installation: dict[str, Any]) -> dict[str, Any]:
+    tag = version if version.startswith("v") else f"v{version}"
+    root_value = installation.get("install_root")
+    if not isinstance(root_value, str) or not root_value:
+        raise UpdateError("Could not locate the managed AXIOM Windows installation directory.")
+    root = Path(root_value)
+    if root.is_symlink() or not root.is_dir():
+        raise UpdateError("The managed AXIOM Windows install directory is not safe.")
+    destination = root / "AXIOM.exe"
+    try:
+        file_info = destination.lstat()
+    except OSError:
+        raise UpdateError("The managed AXIOM Windows executable was not found.") from None
+    if not stat.S_ISREG(file_info.st_mode):
+        raise UpdateError("The managed AXIOM Windows executable is not a regular file.")
+    asset_name = f"AXIOM-{tag}-windows-x64.exe"
+    payload, digest = _release_asset_bytes(tag, asset_name, max_bytes=MAX_RELEASE_ASSET_BYTES)
+    stage = root / f"AXIOM.exe.new-{uuid.uuid4().hex}"
+    backup = root / f"AXIOM.exe.previous-{uuid.uuid4().hex}"
+    helper = root / f".axiom-update-{uuid.uuid4().hex}.ps1"
+    stage.write_bytes(payload)
+    os.chmod(stage, 0o600)
+    script = f"""$ErrorActionPreference = "Stop"
+$destination = {_powershell_literal(str(destination))}
+$staged = {_powershell_literal(str(stage))}
+$backup = {_powershell_literal(str(backup))}
+$marker = {_powershell_literal(str(root / INSTALLER_MARKER))}
+$releaseTag = {_powershell_literal(tag)}
+try {{
+    while (Get-Process -Id {os.getpid()} -ErrorAction SilentlyContinue) {{
+        Start-Sleep -Milliseconds 350
+    }}
+    Move-Item -LiteralPath $destination -Destination $backup
+    try {{
+        Move-Item -LiteralPath $staged -Destination $destination
+        & $destination --no-banner version | Out-Null
+        if ($LASTEXITCODE -ne 0) {{ throw "AXIOM version check failed after update" }}
+        $metadata = @{{ schema_version = 1; channel = "windows_exe"; release_tag = $releaseTag; source_ref = $releaseTag }} | ConvertTo-Json -Compress
+        Set-Content -LiteralPath $marker -Value $metadata -Encoding UTF8
+        Remove-Item -LiteralPath $backup -Force
+    }} catch {{
+        if (Test-Path -LiteralPath $destination) {{ Remove-Item -LiteralPath $destination -Force }}
+        if (Test-Path -LiteralPath $backup) {{ Move-Item -LiteralPath $backup -Destination $destination }}
+        throw
+    }}
+}} finally {{
+    if (Test-Path -LiteralPath $staged) {{ Remove-Item -LiteralPath $staged -Force -ErrorAction SilentlyContinue }}
+}}
+"""
+    helper.write_text(script, encoding="utf-8")
+    try:
+        command = [
+            "powershell.exe", "-NoLogo", "-NoProfile", "-NonInteractive",
+            "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden",
+            "-File", str(helper),
+        ]
+        creation_flags = getattr(subprocess, "DETACHED_PROCESS", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+        subprocess.Popen(command, close_fds=True, creationflags=creation_flags)
+    except OSError as exc:
+        stage.unlink(missing_ok=True)
+        helper.unlink(missing_ok=True)
+        raise UpdateError(f"Could not schedule the verified Windows update: {exc}.") from None
+    return {
+        "installed_version": tag.removeprefix("v"),
+        "distribution": "windows_exe",
+        "verified_sha256": digest,
+        "user_data_preserved": True,
+        "restart_required": True,
+        "activation": "scheduled_after_process_exit",
+    }
+
+
+def _install_source_venv(version: str, installation: dict[str, Any]) -> dict[str, Any]:
+    tag = version if version.startswith("v") else f"v{version}"
+    root_value = installation.get("install_root")
+    if not isinstance(root_value, str) or not root_value:
+        raise UpdateError("Could not locate the source-based AXIOM virtual environment.")
+    root = Path(root_value)
+    python_path = Path(sys.executable).resolve(strict=False)
+    if root.is_symlink() or not root.is_dir() or not python_path.is_file():
+        raise UpdateError("The source-based AXIOM installation could not be verified.")
+    command = [
+        sys.executable, "-m", "pip", "install", "--upgrade", "--no-input",
+        "--disable-pip-version-check",
+        f"git+https://github.com/manit6752025/AXIOM-AI.git@{tag}",
+    ]
+    try:
+        completed = subprocess.run(command, check=False, timeout=900)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise UpdateError(f"Could not run the source-based AXIOM update: {exc}.") from None
+    if completed.returncode != 0:
+        raise UpdateError(
+            f"Could not install AXIOM {tag} from its release source (exit code {completed.returncode}). "
+            "Your workspaces and model files were not touched."
+        )
+    _write_install_marker(root, channel="python_venv_source", tag=tag, source_ref=tag)
+    return {
+        "installed_version": tag.removeprefix("v"),
+        "distribution": "python_venv_source",
+        "user_data_preserved": True,
+        "restart_required": True,
+    }
+
+
+def download_and_install_for_installation(version: str, installation: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Update using the detected install method rather than assuming a PyPI install."""
+    _version_key(version)
+    detected = installation if installation is not None else detect_installation()
+    channel = detected.get("channel")
+    if channel == "linux_onedir":
+        return _install_linux_bundle(version, detected)
+    if channel == "windows_exe":
+        return _install_windows_executable(version, detected)
+    if channel == "python_venv_source":
+        return _install_source_venv(version, detected)
+    if channel == "python_environment":
+        return download_and_install(version)
+    if channel == "source_checkout":
+        raise UpdateError(
+            "AXIOM is running from a source checkout. Update that checkout with Git so local modifications are preserved."
+        )
+    raise UpdateError("This AXIOM installation method is not supported by the automatic updater.")
+
+
+
+
 __all__ = [
     "UpdateError", "compare_versions", "pypi_version_for_release", "fetch_latest_release",
-    "check_for_update", "download_and_install",
+    "check_for_update", "download_and_install", "detect_installation", "public_installation_info",
+    "get_update_status", "download_and_install_for_installation",
 ]
