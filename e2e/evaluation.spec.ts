@@ -14,7 +14,7 @@ const evaluationReport = {
     file_size_bytes: 128,
     full_content_hashed: true,
   },
-  fields: { prediction: "prediction", reference: "reference", split: null, selected_split: null },
+  fields: { prediction: "prediction", reference: "reference", split: null, selected_split: null, slice: "cohort" },
   counts: {
     lines_scanned: 2,
     valid_samples: 2,
@@ -24,6 +24,22 @@ const evaluationReport = {
     missing_value_rows: 0,
     non_string_value_rows: 0,
     filtered_split_rows: 0,
+    slice_unavailable_rows: 0,
+    slice_overflow_rows: 0,
+  },
+  slices: {
+    enabled: true,
+    field: "cohort",
+    max_groups: 20,
+    groups: [{ id: "sha256:" + "c".repeat(64), samples: 2, metrics: {
+      exact_match: 0.5,
+      normalized_exact_match: 0.5,
+      token_precision_micro: 0.75,
+      token_recall_micro: 0.75,
+      token_f1_micro: 0.75,
+    } }],
+    identifiers_hashed: true,
+    raw_values_returned: false,
   },
   metrics: {
     exact_match: 0.5,
@@ -90,6 +106,7 @@ test("evaluation form submits selected fields and displays persisted aggregate r
   await expect(page.getByLabel("JSONL dataset")).toHaveValue("evaluation.jsonl");
   await page.getByLabel("Prediction field").fill("prediction");
   await page.getByLabel("Reference field").fill("reference");
+  await page.getByLabel("Evaluation slice field").fill("cohort");
   await page.getByLabel("Link to saved experiment").selectOption("11111111111111111111111111111111");
   await page.getByRole("button", { name: "Run offline evaluation" }).click();
 
@@ -98,11 +115,14 @@ test("evaluation form submits selected fields and displays persisted aggregate r
     path: "evaluation.jsonl",
     prediction_field: "prediction",
     reference_field: "reference",
+    slice_field: "cohort",
+    max_slices: 20,
     baseline: false,
     experiment_id: "11111111111111111111111111111111",
   });
   await expect(page.getByText(/2 samples · exact 0.500/)).toBeVisible();
   await expect(page.getByText("Precomputed outputs only", { exact: true })).toBeVisible();
+  await expect(page.getByText(/Slice aggregates · sha256:cccccccccccc n=2 token F1=0.750/)).toBeVisible();
 
   const [download] = await Promise.all([
     page.waitForEvent("download"),
