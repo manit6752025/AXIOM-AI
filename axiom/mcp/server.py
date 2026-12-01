@@ -90,6 +90,7 @@ from axiom.evaluation.jsonl import (
     MAX_EVALUATION_BYTES,
     MAX_EVALUATION_LINE_BYTES,
     MAX_EVALUATION_ROWS,
+    MAX_EVALUATION_SLICES,
     compare_evaluation_examples_streams,
     compare_to_baseline,
     create_output_manifest,
@@ -194,6 +195,31 @@ def _validate_evaluation_limits(
         raise ValueError("Evaluation limits exceed the supported bounded scan range.")
 
 
+def _validate_evaluation_slice_options(
+    slice_field: str | None,
+    max_slices: int,
+    prediction_field: str,
+    reference_field: str,
+) -> str | None:
+    """Validate the shared bounded categorical-slice contract for MCP tools."""
+    if type(max_slices) is not int or not 1 <= max_slices <= MAX_EVALUATION_SLICES:
+        raise ValueError(
+            f"Maximum evaluation slices must be between 1 and {MAX_EVALUATION_SLICES}."
+        )
+    if slice_field is None:
+        return None
+    if (
+        not isinstance(slice_field, str)
+        or not slice_field.strip()
+        or len(slice_field) > 160
+        or slice_field in {prediction_field, reference_field}
+    ):
+        raise ValueError(
+            "Slice field must be a distinct non-empty field name no longer than 160 characters."
+        )
+    return slice_field.strip()
+
+
 def _evaluation_dataset_root(workspace: Path) -> Path:
     entry = workspace / "data"
     if entry.is_symlink():
@@ -282,6 +308,8 @@ def _score_evaluation_artifact(
     *,
     split_field: str | None = None,
     split_value: str | None = None,
+    slice_field: str | None = None,
+    max_slices: int = 20,
     name: str | None = None,
     model_label: str | None = None,
     baseline: bool = False,
@@ -298,6 +326,9 @@ def _score_evaluation_artifact(
     """Score and persist a stable workspace artifact, optionally pinned to a job output."""
     if not isinstance(path, str) or not path.strip():
         raise ValueError("Evaluation path cannot be empty.")
+    slice_field = _validate_evaluation_slice_options(
+        slice_field, max_slices, prediction_field, reference_field
+    )
     relative_path = path[5:] if path.startswith("data/") else path
     data_root = _evaluation_dataset_root(root)
     source, source_stream = open_mcp_workspace_file(relative_path, data_root)
@@ -324,6 +355,8 @@ def _score_evaluation_artifact(
                 reference_field=reference_field,
                 split_field=split_field,
                 split_value=split_value,
+                slice_field=slice_field,
+                max_slices=max_slices,
                 max_bytes=max_bytes,
                 max_rows=max_rows,
                 max_line_bytes=max_line_bytes,
@@ -405,6 +438,8 @@ def axiom_evaluation_preflight(
     max_bytes: int = DEFAULT_EVALUATION_MAX_BYTES,
     max_rows: int = DEFAULT_EVALUATION_MAX_ROWS,
     max_line_bytes: int = DEFAULT_EVALUATION_MAX_LINE_BYTES,
+    slice_field: str | None = None,
+    max_slices: int = 20,
 ) -> dict:
     """Preview bounded offline metrics and data quality without saving a report."""
     ToolPermissionStore().require("axiom_evaluation_preflight", arguments=locals())
@@ -423,6 +458,9 @@ def axiom_evaluation_preflight(
     reference_field = reference_field.strip()
     if prediction_field == reference_field:
         raise ValueError("Prediction and reference fields must be different.")
+    slice_field = _validate_evaluation_slice_options(
+        slice_field, max_slices, prediction_field, reference_field
+    )
     if (split_field is None) != (split_value is None):
         raise ValueError("Split field and split value must be supplied together.")
     if split_field is not None:
@@ -505,6 +543,8 @@ def axiom_evaluation_preflight(
                     reference_field=reference_field,
                     split_field=split_field,
                     split_value=split_value,
+                    slice_field=slice_field,
+                    max_slices=max_slices,
                     max_bytes=max_bytes,
                     max_rows=max_rows,
                     max_line_bytes=max_line_bytes,
@@ -584,8 +624,10 @@ def axiom_evaluation_preflight(
             "reference": reference_field,
             "split": split_field,
             "selected_split": split_value,
+            "slice": slice_field,
         },
         "counts": counts,
+        "slices": report.get("slices"),
         "data_quality": {
             "metrics_use_valid_samples": True,
             "filtered_split_rows_excluded_by_request": counts.get("filtered_split_rows", 0),
@@ -647,6 +689,8 @@ def axiom_evaluation_run(
     max_bytes: int = DEFAULT_EVALUATION_MAX_BYTES,
     max_rows: int = DEFAULT_EVALUATION_MAX_ROWS,
     max_line_bytes: int = DEFAULT_EVALUATION_MAX_LINE_BYTES,
+    slice_field: str | None = None,
+    max_slices: int = 20,
 ) -> dict:
     """Score precomputed JSONL predictions offline and save aggregate metrics."""
     ToolPermissionStore().require("axiom_evaluation_run", arguments=locals())
@@ -665,6 +709,9 @@ def axiom_evaluation_run(
     reference_field = reference_field.strip()
     if prediction_field == reference_field:
         raise ValueError("Prediction and reference fields must be different.")
+    slice_field = _validate_evaluation_slice_options(
+        slice_field, max_slices, prediction_field, reference_field
+    )
     if (split_field is None) != (split_value is None):
         raise ValueError("Split field and split value must be supplied together.")
     if split_field is not None:
@@ -718,6 +765,8 @@ def axiom_evaluation_run(
         reference_field,
         split_field=split_field,
         split_value=split_value,
+        slice_field=slice_field,
+        max_slices=max_slices,
         name=name,
         model_label=model_label,
         baseline=baseline,
@@ -740,6 +789,8 @@ def axiom_prediction_job_evaluate(
     baseline_run_id: str | None = None,
     regression_metric: str = "token_f1_micro",
     regression_tolerance: float = 0.05,
+    slice_field: str | None = None,
+    max_slices: int = 20,
 ) -> dict:
     """Evaluate a completed job and persist bounded provenance with aggregate metrics."""
     ToolPermissionStore().require("axiom_evaluation_run", arguments=locals())
@@ -794,6 +845,9 @@ def axiom_prediction_job_evaluate(
             "error": "The completed prediction artifact metadata is unavailable; evaluate its workspace JSONL path directly if it still exists.",
             "evaluation_saved": False,
         }
+    slice_field = _validate_evaluation_slice_options(
+        slice_field, max_slices, artifact["prediction_field"], artifact["reference_field"]
+    )
     prompts_truncated = artifact["prompts_truncated"]
     if prompts_truncated and not approve_truncated_prompts:
         return {
@@ -809,6 +863,8 @@ def axiom_prediction_job_evaluate(
             artifact["output_path"],
             artifact["prediction_field"],
             artifact["reference_field"],
+            slice_field=slice_field,
+            max_slices=max_slices,
             name=name,
             model_label=model_label,
             baseline=baseline,
