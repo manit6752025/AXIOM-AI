@@ -400,7 +400,7 @@ def evaluate_jsonl_stream(
             "groups": visible_slice_groups,
             "suppressed_groups": suppressed_slice_groups,
             "suppressed_group_rows": suppressed_slice_rows,
-            "coverage": slice_coverage,
+            "coverage": slice_coverage if slice_field is not None else None,
             "identifiers_hashed": True,
             "raw_values_returned": False,
         },
