@@ -335,13 +335,40 @@ def _installation_candidates() -> list[Path]:
     return unique
 
 
+def _installer_marker_matches_root(root: Path, metadata: dict[str, Any]) -> bool:
+    """Require marker and executable/venv layout to agree before trusting a channel."""
+    channel = metadata.get("channel")
+    try:
+        if channel == "linux_onedir":
+            releases = root / "releases"
+            current = root / "current"
+            return (
+                not releases.is_symlink()
+                and releases.is_dir()
+                and current.is_symlink()
+            )
+        if channel == "windows_exe":
+            executable = root / "AXIOM.exe"
+            info = executable.lstat()
+            return stat.S_ISREG(info.st_mode) and not stat.S_ISLNK(info.st_mode)
+        if channel in {"python_venv_source", "source_checkout"}:
+            venv = root / "venv"
+            if venv.is_symlink() or not venv.is_dir():
+                return False
+            prefix = Path(sys.prefix).resolve(strict=False)
+            resolved_venv = venv.resolve(strict=True)
+            return prefix == resolved_venv or prefix.is_relative_to(resolved_venv)
+    except (OSError, RuntimeError):
+        return False
+    return False
+
 def detect_installation() -> dict[str, Any]:
     """Identify the install channel without reading workspace or model data."""
     candidates = _installation_candidates()
     for candidate in candidates:
         marker = candidate / INSTALLER_MARKER
         metadata = _read_install_marker(marker)
-        if metadata is not None:
+        if metadata is not None and _installer_marker_matches_root(candidate, metadata):
             channel = metadata["channel"]
             return {
                 **metadata,
@@ -625,16 +652,23 @@ def _install_linux_bundle(version: str, installation: dict[str, Any]) -> dict[st
     new_release = releases / tag
     if new_release.exists() or new_release.is_symlink():
         raise UpdateError(f"AXIOM release directory already exists: {tag}. Remove it manually before retrying.")
-    asset_name = f"AXIOM-{tag}-linux-x64.tar.gz"
-    payload, digest = _release_asset_bytes(tag, asset_name, max_bytes=MAX_RELEASE_ASSET_BYTES)
-    staging_root = Path(tempfile.mkdtemp(prefix=".axiom-update-", dir=root))
     current = root / "current"
     previous_target: str | None = None
     if current.is_symlink():
-        previous_target = os.readlink(current)
+        try:
+            resolved_current = current.resolve(strict=True)
+            if not resolved_current.is_dir() or resolved_current.parent != releases.resolve(strict=True):
+                raise UpdateError("The managed AXIOM current symlink must target a version directory inside releases.")
+            previous_target = os.readlink(current)
+        except UpdateError:
+            raise
+        except (OSError, RuntimeError):
+            raise UpdateError("The managed AXIOM current symlink does not resolve to a valid release directory.") from None
     elif current.exists():
-        shutil.rmtree(staging_root, ignore_errors=True)
         raise UpdateError("The managed AXIOM current path is not a symbolic link; refusing to replace it.")
+    asset_name = f"AXIOM-{tag}-linux-x64.tar.gz"
+    payload, digest = _release_asset_bytes(tag, asset_name, max_bytes=MAX_RELEASE_ASSET_BYTES)
+    staging_root = Path(tempfile.mkdtemp(prefix=".axiom-update-", dir=root))
     activated = False
     try:
         extracted = _extract_linux_bundle(payload, staging_root / "extracted")
