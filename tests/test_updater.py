@@ -359,7 +359,7 @@ def test_linux_bundle_extraction_accepts_directory_entries_and_rejects_traversal
 def test_linux_bundle_update_verifies_and_atomically_switches_current_link(tmp_path, monkeypatch):
     root = tmp_path / "install"
     releases = root / "releases"
-    previous = releases / "v0.3.0-beta.8" / "AXIOM"
+    previous = releases / "v0.3.0-beta.8"
     previous.mkdir(parents=True)
     old_binary = previous / "AXIOM"
     old_binary.write_bytes(b"old")

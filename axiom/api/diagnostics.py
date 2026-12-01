@@ -98,7 +98,7 @@ def apply_software_update(request: UpdateApplyRequest) -> dict:
         raise HTTPException(status_code=422, detail=str(exc)) from None
     return {
         "status": "scheduled" if result.get("activation") == "scheduled_after_process_exit" else "installed",
-        "channel": request.channel,
+        "channel": status["channel"],
         "previous_version": __version__,
         "target_version": result["installed_version"],
         "installation": status["installation"],

@@ -521,6 +521,8 @@ def _write_install_marker(
         not _SOURCE_REF_RE.fullmatch(source_ref) or ".." in source_ref.split("/")
     ):
         raise UpdateError("Refusing to write an unsafe source reference.")
+    if release_channel is not None and release_channel not in {"beta", "stable"}:
+        raise UpdateError("Refusing to write an invalid AXIOM release channel.")
     marker = root / INSTALLER_MARKER
     if marker.is_symlink():
         raise UpdateError("Refusing to replace a symbolic-link installer marker.")
@@ -639,7 +641,7 @@ def _install_linux_bundle(version: str, installation: dict[str, Any]) -> dict[st
         os.replace(extracted, new_release)
         next_link = root / f".current-{uuid.uuid4().hex}"
         try:
-            os.symlink(str(new_release / "AXIOM"), next_link, target_is_directory=True)
+            os.symlink(str(new_release), next_link, target_is_directory=True)
             os.replace(next_link, current)
             activated = True
         finally:
@@ -666,7 +668,7 @@ def _install_linux_bundle(version: str, installation: dict[str, Any]) -> dict[st
                 ) from None
             finally:
                 rollback_link.unlink(missing_ok=True)
-        if new_release.exists() and not (current.resolve(strict=False) == new_release / "AXIOM"):
+        if new_release.exists() and not (current.resolve(strict=False) == new_release):
             shutil.rmtree(new_release, ignore_errors=True)
         if isinstance(exc, UpdateError):
             raise
@@ -725,7 +727,7 @@ try {{
         & $destination --no-banner version | Out-Null
         if ($LASTEXITCODE -ne 0) {{ throw "AXIOM version check failed after update" }}
         $metadata = @{{ schema_version = 1; channel = "windows_exe"; release_tag = $releaseTag; source_ref = $releaseTag; release_channel = $releaseChannel }} | ConvertTo-Json -Compress
-        Set-Content -LiteralPath $marker -Value $metadata -Encoding UTF8
+        [System.IO.File]::WriteAllText($marker, $metadata + [Environment]::NewLine, [System.Text.UTF8Encoding]::new($false))
         Remove-Item -LiteralPath $backup -Force
     }} catch {{
         if (Test-Path -LiteralPath $destination) {{ Remove-Item -LiteralPath $destination -Force }}
