@@ -3,11 +3,14 @@ from __future__ import annotations
 
 from fastapi import APIRouter, HTTPException, Query
 from fastapi.responses import Response
+from pydantic import BaseModel, ConfigDict, Field, Literal
 
 from axiom.core.diagnostics import create_support_bundle, diagnose_workspace
 from axiom.core.workspace_context import active_workspace_root
 from axiom.core.roadmap import audit_roadmap
 from axiom.core.runtime_traces import clear_runtime_traces, list_runtime_traces
+from axiom.core import updater
+from axiom.version import __version__
 
 router = APIRouter(prefix="/api/diagnostics", tags=["diagnostics"])
 
@@ -53,6 +56,54 @@ def roadmap_audit() -> dict:
         raise HTTPException(status_code=404, detail="ROADMAP.md was not found in the current workspace or source checkout.") from exc
     except (OSError, ValueError) as exc:
         raise HTTPException(status_code=400, detail="ROADMAP.md could not be audited safely.") from exc
+
+
+class UpdateApplyRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    channel: Literal["beta", "stable"] = "beta"
+    confirm: bool = Field(default=False, strict=True)
+
+
+@router.get("/update")
+def software_update_status(
+    channel: Literal["beta", "stable"] = Query(default="beta"),
+) -> dict:
+    """Check published updates for the detected installer channel."""
+    try:
+        return updater.get_update_status(__version__, channel=channel)
+    except (updater.UpdateError, ValueError) as exc:
+        raise HTTPException(status_code=502, detail="AXIOM release metadata could not be checked safely.") from exc
+
+
+@router.post("/update")
+def apply_software_update(request: UpdateApplyRequest) -> dict:
+    """Install a published update only after an explicit GUI/API confirmation."""
+    if request.confirm is not True:
+        raise HTTPException(status_code=400, detail="Explicit update confirmation is required.")
+    try:
+        status = updater.get_update_status(__version__, channel=request.channel)
+    except (updater.UpdateError, ValueError) as exc:
+        raise HTTPException(status_code=502, detail="AXIOM release metadata could not be checked safely.") from exc
+    if status.get("latest_version") is None or not status.get("update_available"):
+        raise HTTPException(status_code=409, detail="No update is currently available on this channel.")
+    if not status.get("installation", {}).get("update_supported"):
+        raise HTTPException(
+            status_code=409,
+            detail=status.get("update_note") or "This installation method does not support automatic updates.",
+        )
+    try:
+        installation = updater.detect_installation()
+        result = updater.download_and_install_for_installation(status["latest_version"], installation)
+    except updater.UpdateError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
+    return {
+        "status": "scheduled" if result.get("activation") == "scheduled_after_process_exit" else "installed",
+        "channel": request.channel,
+        "previous_version": __version__,
+        "target_version": result["installed_version"],
+        "installation": status["installation"],
+        "result": result,
+    }
 
 
 @router.get("/runtime-traces")
