@@ -234,7 +234,8 @@ write_install_marker() {
     *) die "refusing to record an unknown installation channel" ;;
   esac
   local marker="$INSTALL_DIR/.axiom-install.json"
-  local temporary="$INSTALL_DIR/.axiom-install.json.tmp.$"
+  local temporary
+  temporary="$(mktemp "$INSTALL_DIR/.axiom-install.json.tmp.XXXXXX")" || die "could not stage AXIOM installer metadata"
   printf '{"schema_version":1,"channel":"%s","release_tag":"%s","source_ref":"%s","release_channel":"%s"}\n' \
     "$channel" "$tag" "$source_ref" "$release_channel" >"$temporary"
   chmod 600 "$temporary"
