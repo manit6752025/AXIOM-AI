@@ -368,6 +368,7 @@ def detect_installation() -> dict[str, Any]:
                     "channel": channel,
                     "release_tag": tag,
                     "source_ref": tag,
+                    "release_channel": "beta" if "-" in tag else "stable",
                     "label": _INSTALL_CHANNELS[channel],
                     "update_supported": True,
                     "install_root": str(install_root),
