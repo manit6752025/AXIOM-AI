@@ -62,6 +62,7 @@ import {
   type SecurityEventPage,
   type SecurityEventListItem,
   type RoadmapAudit,
+  type SoftwareUpdateStatus,
   type WorkspaceModel,
   type WorkspaceModelCompatibility,
   type WorkspaceWorkflow,
@@ -173,6 +174,7 @@ type Page =
   | "agent-profiles"
   | "prompt-studio"
   | "roadmap"
+  | "updates"
   | "modules"
   | "logs"
   | "settings"
@@ -318,6 +320,13 @@ const navItems: NavItem[] = [
     icon: FileCode2,
   },
   {
+    id: "updates",
+    label: "Software updates",
+    description: "Check and install verified AXIOM releases",
+    icon: ArrowDownToLine,
+    section: "SYSTEM",
+  },
+  {
     id: "modules",
     label: "Module Explorer",
     description: "Find GUI surfaces, CLI command families, and API reference",
@@ -416,6 +425,11 @@ const pageMeta: Record<
     label: "Roadmap",
     kicker: "SOURCE-DECLARED DELIVERY SCOPE",
     description: "Read the source roadmap, inspect unchecked work, and verify its declared scope without guessing status."
+  },
+  updates: {
+    label: "Software updates",
+    kicker: "RELEASE MANAGEMENT / INSTALLATION-AWARE",
+    description: "Check the release channel that matches this installation and apply verified application updates without replacing workspaces or model data.",
   },
   modules: {
     label: "Module Explorer",
@@ -2093,6 +2107,8 @@ function WorkspacePage({
       return <ModulesPage setPage={setPage} />;
     case "roadmap":
       return <RoadmapPage />;
+    case "updates":
+      return <SoftwareUpdatesPage onNotify={onNotify} />;
     case "diagnostics":
       return <Diagnostics onNotify={onNotify} />;
     case "api-playground":
@@ -5945,6 +5961,7 @@ function ModulesPage({ setPage }: { setPage: (page: Page) => void }) {
     { id: "session", title: "Interactive CLI session tools", description: "Inspect the local CLI session-command family; the browser deliberately does not launch shell processes.", scope: "CLI foundations", availability: "CLI surface", tone: "neutral", icon: TerminalSquare, command: "axiom session --help" },
     { id: "api", title: "HTTP API reference", description: "Open the running service's OpenAPI explorer to inspect the endpoints actually exposed by this build.", scope: "Developer API", availability: "API docs", tone: "neutral", icon: Network, href: "/api/docs" },
     { id: "roadmap", title: "Product roadmap", description: "Inspect delivery labels from ROADMAP.md, search backlog items, and check ID/status integrity.", scope: "Governance", availability: "Source audit", tone: "neutral", icon: FileCode2, page: "roadmap", command: "axiom roadmap audit --json" },
+    { id: "updates", title: "Software updates", description: "Detect the installed delivery method, check stable or beta releases, and apply verified updates.", scope: "System", availability: "GUI + CLI", tone: "success", icon: ArrowDownToLine, page: "updates", command: "axiom update --check" },
   ];
   const queryTerms = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
   const filtered = entries.filter((entry) => {
@@ -6038,6 +6055,100 @@ function RoadmapPage() {
   </FeaturePage>;
 }
 
+
+function SoftwareUpdatesPage({ onNotify }: { onNotify: (message: string, tone?: Tone) => void }) {
+  const [channel, setChannel] = useState<"beta" | "stable" | null>(null);
+  const [status, setStatus] = useState<SoftwareUpdateStatus | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [applying, setApplying] = useState(false);
+  const [error, setError] = useState("");
+  const [message, setMessage] = useState("");
+  const [appliedVersion, setAppliedVersion] = useState<string | null>(null);
+
+  const refresh = async (selectedChannel: "beta" | "stable" | undefined = channel ?? undefined) => {
+    setLoading(true);
+    setError("");
+    try {
+      const report = await axiomApi.softwareUpdateStatus(selectedChannel);
+      setStatus(report);
+      if (channel === null) setChannel(report.channel);
+      if (appliedVersion && report.latest_version !== appliedVersion) setAppliedVersion(null);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not check for AXIOM updates.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => { void refresh(channel ?? undefined); }, [channel]);
+
+  const applyUpdate = async () => {
+    if (!status?.update_available || !status.installation.update_supported || applying) return;
+    setApplying(true);
+    setError("");
+    setMessage("");
+    try {
+      const result = await axiomApi.applySoftwareUpdate(channel ?? undefined);
+      setAppliedVersion(result.target_version);
+      const scheduled = result.status === "scheduled";
+      const notice = scheduled
+        ? "The verified Windows update is staged. Close AXIOM so the installer can replace the executable and verify it."
+        : "AXIOM " + result.target_version + " has been installed. Restart AXIOM and the Control Center to load it.";
+      setMessage(notice);
+      onNotify(notice, scheduled ? "warning" : "success");
+      await refresh(channel ?? undefined);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "The AXIOM update could not be installed.");
+    } finally {
+      setApplying(false);
+    }
+  };
+
+  const supported = status?.installation.update_supported === true;
+  const alreadyApplied = Boolean(status?.latest_version && appliedVersion === status.latest_version);
+  return <FeaturePage
+    page="updates"
+    actions={<button type="button" className="button secondary-button" onClick={() => void refresh(channel ?? undefined)} disabled={loading || applying}><RefreshCcw size={16} /> {loading ? "Checking…" : "Check for updates"}</button>}
+  >
+    {error && <InlineAlert tone="warning" role="alert">{error}</InlineAlert>}
+    {message && <InlineAlert tone="success" role="status">{message}</InlineAlert>}
+    <Surface title="Your installation" eyebrow="DETECTED DELIVERY METHOD">
+      {loading && !status ? <div className="loading-state" role="status">Detecting installation and checking releases…</div> : status ? <>
+        <div className="summary-grid">
+          <SummaryCard icon={HardDrive} label="Installed from" value={status.installation.label} detail={status.installation.detection.replaceAll("_", " ")} tone="neutral" />
+          <SummaryCard icon={FileCode2} label="Installed version" value={"v" + status.current_version} detail={status.installation.release_tag ? "Installer release " + status.installation.release_tag : "Release tag not recorded"} tone="neutral" />
+          <SummaryCard icon={GitBranch} label="Release channel" value={status.channel.toUpperCase()} detail={status.channel === "beta" ? "Prereleases included" : "Stable releases only"} tone="neutral" />
+          <SummaryCard icon={Check} label="Latest release" value={status.latest_version ? "v" + status.latest_version : "Unavailable"} detail={status.release?.published_at ? "Published " + formatTimestamp(status.release.published_at) : "No matching published release found"} tone={status.update_available ? "warning" : "success"} />
+        </div>
+        <div className="setting-row">
+          <div><b>Release channel</b><span>Choose which release stream this installation checks. The initial selection follows the installer metadata.</span></div>
+          <select aria-label="AXIOM update channel" value={channel ?? status.channel} onChange={(event) => setChannel(event.target.value as "beta" | "stable")} disabled={applying}>
+            <option value="beta">Beta (includes prereleases)</option>
+            <option value="stable">Stable only</option>
+          </select>
+        </div>
+        {status.installation.source_ref && <p className="quiet-note">Install source reference: <code>{status.installation.source_ref}</code></p>}
+        {status.release?.html_url && <p className="quiet-note">Release notes: <a href={status.release.html_url} target="_blank" rel="noreferrer">{status.release.name}</a></p>}
+        {status.update_note && <InlineAlert tone="info">{status.update_note}</InlineAlert>}
+        {status.update_available && supported ? <div className="integration-form-actions">
+          <StatusPill tone="warning">UPDATE AVAILABLE</StatusPill>
+          <button type="button" className="button primary-button" onClick={() => void applyUpdate()} disabled={applying || loading || alreadyApplied}>
+            <ArrowDownToLine size={16} /> {applying ? "Verifying and installing…" : alreadyApplied ? "Update staged — restart required" : "Install v" + status.latest_version}
+          </button>
+        </div> : status.update_available ? <StatusPill tone="neutral">MANUAL SOURCE UPDATE</StatusPill> : <StatusPill tone="success">UP TO DATE</StatusPill>}
+      </> : <EmptyState icon={ArrowDownToLine} title="Update information unavailable" description="Check that the local AXIOM API is running, then retry the release check." />}
+    </Surface>
+    <Surface title="Safe update behaviour" eyebrow="WHAT CHANGES">
+      <div className="event-list">
+        <div className="event-row"><span className="event-marker" /><div><b>Only the application distribution is replaced</b><small>The update follows this install type: verified release bundle, staged Windows executable, source-based virtual environment, or a verified Python wheel.</small></div></div>
+        <div className="event-row"><span className="event-marker" /><div><b>Your data remains in place</b><small>AXIOM does not replace workspaces, registered model weights, datasets, account settings, or browser-local preferences during an application update.</small></div></div>
+        <div className="event-row"><span className="event-marker" /><div><b>Install is explicit</b><small>AXIOM checks release metadata on page load and only changes the installation after you select Install. Use <code>axiom update --check</code> or <code>axiom update --auto</code> in the terminal.</small></div></div>
+      </div>
+    </Surface>
+  </FeaturePage>;
+}
+
+
 function LogsPage() {
   const [events, setEvents] = useState<WorkspaceEvent[]>([]);
   const [filter, setFilter] = useState("");
@@ -6119,6 +6230,7 @@ const cliGuiMappings: Array<{ command: string; description: string; page: Page; 
   { command: "axiom mcp permissions / profile / allow / revoke / serve", description: "Default-deny MCP profiles and tool permission decisions.", page: "mcp", destination: "MCP inspector" },
   { command: "axiom integration list / add / remove / doctor", description: "Review configured integrations and their connection status.", page: "diagnostics", destination: "Diagnostics" },
   { command: "axiom roadmap / module", description: "Review planned scope and discover shipped GUI modules.", page: "roadmap", destination: "Roadmap" },
+  { command: "axiom update / version", description: "Check the matching release channel and update the current AXIOM installation safely.", page: "updates", destination: "Software updates" },
   { command: "axiom completion / version / gui", description: "CLI-native entry points that remain available for terminal users.", page: "settings", destination: "Settings" },
 ];
 
