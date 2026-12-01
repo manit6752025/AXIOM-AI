@@ -167,7 +167,7 @@ def software_update_issues(
         ("Windows installer", windows_installer, (
             'ValidateSet("beta", "stable")',
             'channel = "windows_exe"',
-            "release_channel = $Channel",
+            "release_channel = $releaseChannel",
         )),
         ("release Linux installers", linux_release_source, (
             'write_install_marker "linux_onedir"',
