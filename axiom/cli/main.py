@@ -376,18 +376,19 @@ def update_axiom(
         _cli_error(str(exc))
     installation = result["installation"]
     latest = result["latest_version"]
+    selected_channel = result["channel"]
     console.print(f"Installation: {installation['label']}")
-    console.print(f"Channel: {channel}")
+    console.print(f"Channel: {selected_channel}")
     if installation.get("release_tag"):
         console.print(f"Installed release: {installation['release_tag']}")
     if latest is None:
-        console.print(f"No published {channel} AXIOM release was found. No files were changed.")
+        console.print(f"No published {selected_channel} AXIOM release was found. No files were changed.")
         return
     if not result["update_available"]:
         if updater.compare_versions(__version__, latest) > 0:
-            console.print(f"AXIOM v{__version__} is newer than the latest published {channel} release v{latest}.")
+            console.print(f"AXIOM v{__version__} is newer than the latest published {selected_channel} release v{latest}.")
         else:
-            console.print(f"AXIOM v{__version__} is already up to date on the {channel} channel.")
+            console.print(f"AXIOM v{__version__} is already up to date on the {selected_channel} channel.")
         return
     release = result.get("release") or {}
     console.print(f"Update available: AXIOM v{__version__} -> v{latest}")
