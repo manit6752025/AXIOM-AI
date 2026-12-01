@@ -99,6 +99,27 @@ Description: AXIOM local AI CLI and daemon
  AXIOM inspects AI work, checks the local machine, and exposes a loopback daemon.
 EOF
 
+RELEASE_CHANNEL="stable"
+[[ "$TAG" == *-* ]] && RELEASE_CHANNEL="beta"
+cat > "$PACKAGE_DIR/DEBIAN/postinst" <<EOF
+#!/usr/bin/env bash
+set -euo pipefail
+ROOT="/usr/lib/axiom-ai"
+MARKER="$ROOT/.axiom-install.json"
+TEMPORARY="\$(mktemp "$ROOT/.axiom-install.json.tmp.XXXXXX")"
+printf '{"schema_version":1,"channel":"linux_deb","release_tag":"%s","source_ref":"%s","release_channel":"%s"}\\n' "$TAG" "$TAG" "$RELEASE_CHANNEL" >"\$TEMPORARY"
+chmod 0644 "\$TEMPORARY"
+mv -f -- "\$TEMPORARY" "\$MARKER"
+EOF
+cat > "$PACKAGE_DIR/DEBIAN/postrm" <<'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+if [[ "${1:-}" == "remove" || "${1:-}" == "purge" ]]; then
+  rm -f -- "/usr/lib/axiom-ai/.axiom-install.json"
+fi
+EOF
+chmod 0755 "$PACKAGE_DIR/DEBIAN/postinst" "$PACKAGE_DIR/DEBIAN/postrm"
+
 dpkg-deb --build --root-owner-group "$PACKAGE_DIR" \
   "$OUT_DIR/AXIOM-${TAG}-linux-x64.deb" >/dev/null
 
@@ -148,6 +169,8 @@ SOURCE_DIR="\$(CDPATH= cd -- "\$(dirname -- "\${BASH_SOURCE[0]}")" && pwd)"
 INSTALL_DIR="\${AXIOM_INSTALL_DIR:-\${HOME}/.local/share/axiom}"
 TARGET_DIR="\${AXIOM_BIN_DIR:-\${HOME}/.local/bin}"
 TARGET="\${TARGET_DIR}/axiom"
+RELEASE_CHANNEL="stable"
+[[ "\${TAG}" == *-* ]] && RELEASE_CHANNEL="beta"
 BUNDLE="\${SOURCE_DIR}/AXIOM-${TAG}-linux-x64.tar.gz"
 RAW="\${SOURCE_DIR}/AXIOM-${TAG}-linux-x64.elf"
 CHECKSUMS="\${SOURCE_DIR}/SHA256SUMS"
@@ -199,6 +222,16 @@ verify_checksum() {
   [[ "\$actual" == "\$expected" ]] || die "checksum verification failed for \$asset"
 }
 
+write_install_marker() {
+  local channel="\$1"
+  local temporary
+  temporary="\$(mktemp "\${INSTALL_DIR}/.axiom-install.json.tmp.XXXXXX")" || die "could not stage AXIOM installer metadata"
+  printf '{"schema_version":1,"channel":"%s","release_tag":"%s","source_ref":"%s","release_channel":"%s"}\\n' \\
+    "\$channel" "\$TAG" "\$TAG" "\$RELEASE_CHANNEL" >"\$temporary"
+  chmod 0600 "\$temporary"
+  mv -f -- "\$temporary" "\${INSTALL_DIR}/.axiom-install.json"
+}
+
 link_path() {
   local target="\$1"
   local link="\$2"
@@ -239,12 +272,14 @@ if [[ -f "\${BUNDLE}" ]]; then
   mv "\${TEMP_DIR}/AXIOM" "\${RUNTIME_DIR}"
   link_path "\${RUNTIME_DIR}" "\${INSTALL_DIR}/current"
   link_path "\${INSTALL_DIR}/current/AXIOM" "\${TARGET}"
+  write_install_marker "linux_onedir"
 elif [[ -f "\${RAW}" && -x "\${RAW}" ]]; then
   verify_checksum "\${RAW}" "AXIOM-${TAG}-linux-x64.elf"
   mkdir -p "\${RUNTIME_DIR}"
   install -m 0755 "\${RAW}" "\${RUNTIME_DIR}/axiom"
   link_path "\${RUNTIME_DIR}" "\${INSTALL_DIR}/current"
   link_path "\${INSTALL_DIR}/current/axiom" "\${TARGET}"
+  write_install_marker "linux_singlefile"
 else
   die "download the tarball or single-file executable beside this installer, then run it again"
 fi
