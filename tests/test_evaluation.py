@@ -203,7 +203,7 @@ def test_baseline_comparison_rejects_different_slice_disclosure_thresholds():
     import pytest
 
     payload = b"".join(
-        b'{"prediction":"yes","reference":"yes","cohort":"same"}\\n'
+        b'{"prediction":"yes","reference":"yes","cohort":"same"}\n'
         for _ in range(5)
     )
 
