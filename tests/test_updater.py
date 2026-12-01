@@ -378,7 +378,7 @@ def test_linux_bundle_update_verifies_and_atomically_switches_current_link(tmp_p
     new_release = releases / "v0.4.0-beta.1"
     assert result["verified_sha256"] == digest
     assert result["activation"] == "atomic_symlink_swap"
-    assert (root / "current").resolve() == new_release
+    assert (root / "current").resolve() == new_release / "AXIOM"
     assert ((root / "current") / "AXIOM").read_bytes() == b"AXIOM!"
     assert old_binary.read_bytes() == b"old"
     metadata = json.loads((root / updater.INSTALLER_MARKER).read_text(encoding="utf-8"))
