@@ -47,7 +47,7 @@ class EvaluationRunInput(BaseModel):
     split_value: str | None = Field(default=None, max_length=160)
     slice_field: str | None = Field(default=None, max_length=160)
     max_slices: int = Field(default=20, ge=1, le=100)
-    min_slice_samples: int = Field(default=DEFAULT_MIN_EVALUATION_SLICE_SAMPLES, ge=1, le=MAX_EVALUATION_SLICE_MIN_SAMPLES)
+    min_slice_samples: int = Field(default=DEFAULT_MIN_EVALUATION_SLICE_SAMPLES, ge=1, le=MAX_EVALUATION_SLICE_MIN_SAMPLES, strict=True)
     name: str | None = Field(default=None, min_length=1, max_length=120)
     model_label: str | None = Field(default=None, max_length=256)
     experiment_id: str | None = Field(default=None, min_length=32, max_length=32, pattern=r"^[0-9a-f]{32}$")
