@@ -52,7 +52,7 @@ class _Handler(BaseHTTPRequestHandler):
         elif parsed.path == "/api/diagnostics/workspace":
             self._send(200, {"status": "healthy", "checks": []})
         elif parsed.path == "/api/diagnostics/roadmap":
-            self._send(200, {"status": "verified", "deliverable_count": 190})
+            self._send(200, {"status": "verified", "deliverable_count": 191})
         elif parsed.path == "/api/diagnostics/runtime-traces":
             self._send(200, {"traces": [], "total": 0, "limit": int(parse_qs(parsed.query).get("limit", ["50"])[0])})
         elif parsed.path == "/api/security/audit":
@@ -319,7 +319,7 @@ def test_python_sdk_prediction_job_methods_reject_unsafe_ids_and_invalid_inputs(
 def test_python_sdk_exposes_read_only_diagnostics_and_security_operations(api_server):
     with AxiomClient(api_server) as client:
         assert client.workspace_diagnostics()["status"] == "healthy"
-        assert client.roadmap_audit()["deliverable_count"] == 190
+        assert client.roadmap_audit()["deliverable_count"] == 191
         assert client.runtime_traces(limit=17, offset=4, search="engine")["limit"] == 17
         assert client.security_audit()["schema_version"] == 1
         assert client.software_bill_of_materials()["spdxVersion"] == "SPDX-2.3"
