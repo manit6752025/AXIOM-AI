@@ -1,6 +1,8 @@
 [CmdletBinding()]
 param(
     [string]$Tag,
+    [ValidateSet("beta", "stable")]
+    [string]$Channel = "beta",
     [string]$InstallDir = (Join-Path $env:LOCALAPPDATA "AXIOM"),
     [switch]$Force,
     [switch]$NoPathUpdate
@@ -28,8 +30,9 @@ try {
     if (-not $Tag) {
         Write-Step "Looking up the latest published AXIOM release"
         $Releases = Invoke-RestMethod -Uri "https://api.github.com/repos/$Repo/releases?per_page=30" -Headers @{ "User-Agent" = "AXIOM-Installer" }
-        $Release = $Releases | Where-Object { -not $_.draft -and -not $_.prerelease } | Select-Object -First 1
-        if (-not $Release) {
+        if ($Channel -eq "stable") {
+            $Release = $Releases | Where-Object { -not $_.draft -and -not $_.prerelease } | Select-Object -First 1
+        } else {
             $Release = $Releases | Where-Object { -not $_.draft } | Select-Object -First 1
         }
         if (-not $Release) {
@@ -128,6 +131,15 @@ try {
         Stop-Install "The executable was installed but its version check failed. Run it manually to diagnose."
     }
     Write-Host ""
+    $MarkerPath = Join-Path $InstallDir ".axiom-install.json"
+    $InstallMetadata = [ordered]@{
+        schema_version = 1
+        channel = "windows_exe"
+        release_tag = $Tag
+        source_ref = $Tag
+    } | ConvertTo-Json -Compress
+    [IO.File]::WriteAllText($MarkerPath, $InstallMetadata + [Environment]::NewLine, [Text.UTF8Encoding]::new($false))
+
     Write-Host ("AXIOM " + $Tag + " installed successfully at " + $Destination) -ForegroundColor Green
     if ($NoPathUpdate) {
         Write-Host "PATH was not changed. Run the executable by its full path."
