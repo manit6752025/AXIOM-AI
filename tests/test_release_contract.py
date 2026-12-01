@@ -59,6 +59,14 @@ def test_project_metadata_runtime_and_release_workflow_share_one_version():
     assert npm_package["version"] == runtime_version
 
 
+def test_frontend_lockfile_pins_the_fixed_cross_spawn_release():
+    package = json.loads((ROOT / "package.json").read_text(encoding="utf-8"))
+    lock = json.loads((ROOT / "package-lock.json").read_text(encoding="utf-8"))
+    assert package["overrides"]["cross-spawn"] == "7.1.0"
+    assert lock["packages"]["node_modules/cross-spawn"]["version"] == "7.1.0"
+    assert lock["packages"]["node_modules/cross-spawn"]["resolved"].endswith("/cross-spawn-7.1.0.tgz")
+
+
 def test_linux_installer_verifies_the_published_bundle_before_user_path_update():
     installer_path = ROOT / "installers/install.sh"
     installer = installer_path.read_text(encoding="utf-8")
