@@ -64,9 +64,9 @@ def test_evaluator_reports_scan_limits_and_fully_hashes_discarded_long_rows():
 
 def test_evaluator_aggregates_privacy_safe_categorical_slices():
     payload = (
-        b'{"prediction":"same","reference":"same","segment":"private-cohort-one"}\\n'
-        b'{"prediction":"wrong","reference":"right","segment":"private-cohort-one"}\\n'
-        b'{"prediction":"ok","reference":"ok","segment":"private-cohort-two"}\\n'
+        b'{"prediction":"same","reference":"same","segment":"private-cohort-one"}\n'
+        b'{"prediction":"wrong","reference":"right","segment":"private-cohort-one"}\n'
+        b'{"prediction":"ok","reference":"ok","segment":"private-cohort-two"}\n'
     )
     report = evaluate_jsonl_stream(
         io.BytesIO(payload),
@@ -98,12 +98,12 @@ def test_evaluator_aggregates_privacy_safe_categorical_slices():
 
 def test_evaluator_bounds_slice_cardinality_and_skips_unsafe_categories():
     payload = (
-        b'{"prediction":"a","reference":"a","group":"one"}\\n'
-        b'{"prediction":"b","reference":"b","group":"two"}\\n'
-        b'{"prediction":"c","reference":"c","group":"three"}\\n'
-        b'{"prediction":"d","reference":"d","group":null}\\n'
-        b'{"prediction":"e","reference":"e","group":["nested"]}\\n'
-        b'{"prediction":"f","reference":"f","group":"' + b"x" * 257 + b'"}\\n'
+        b'{"prediction":"a","reference":"a","group":"one"}\n'
+        b'{"prediction":"b","reference":"b","group":"two"}\n'
+        b'{"prediction":"c","reference":"c","group":"three"}\n'
+        b'{"prediction":"d","reference":"d","group":null}\n'
+        b'{"prediction":"e","reference":"e","group":["nested"]}\n'
+        b'{"prediction":"f","reference":"f","group":"' + b"x" * 257 + b'"}\n'
     )
     report = evaluate_jsonl_stream(
         io.BytesIO(payload),
@@ -124,8 +124,40 @@ def test_evaluator_bounds_slice_cardinality_and_skips_unsafe_categories():
     assert "nested" not in json.dumps(report)
 
 
+
+def test_slice_group_selection_is_deterministic_across_row_order():
+    rows = [
+        b'{"prediction":"a","reference":"a","group":"one"}\n',
+        b'{"prediction":"b","reference":"x","group":"two"}\n',
+        b'{"prediction":"c","reference":"c","group":"three"}\n',
+    ]
+    reports = []
+    for payload in (b"".join(rows), b"".join(reversed(rows))):
+        reports.append(evaluate_jsonl_stream(
+            io.BytesIO(payload),
+            path="eval.jsonl",
+            file_name="eval.jsonl",
+            file_size_bytes=len(payload),
+            prediction_field="prediction",
+            reference_field="reference",
+            slice_field="group",
+            max_slices=2,
+        ))
+
+    first, reversed_report = reports
+    assert first["slices"]["selection_method"] == "lowest_sha256_category_ids"
+    assert [group["id"] for group in first["slices"]["groups"]] == [
+        group["id"] for group in reversed_report["slices"]["groups"]
+    ]
+    assert [group["metrics"] for group in first["slices"]["groups"]] == [
+        group["metrics"] for group in reversed_report["slices"]["groups"]
+    ]
+    assert first["counts"]["slice_overflow_rows"] == 1
+    assert reversed_report["counts"]["slice_overflow_rows"] == 1
+
+
 def test_evaluator_rejects_unbounded_or_ambiguous_slice_configuration():
-    payload = b'{"prediction":"a","reference":"a","group":"x"}\\n'
+    payload = b'{"prediction":"a","reference":"a","group":"x"}\n'
     arguments = {
         "path": "eval.jsonl",
         "file_name": "eval.jsonl",
@@ -149,8 +181,8 @@ def test_evaluation_api_exposes_aggregate_only_slices(tmp_path, monkeypatch):
     data_dir = tmp_path / "data"
     data_dir.mkdir()
     (data_dir / "sliced.jsonl").write_text(
-        '{"prediction":"good","reference":"good","cohort":"restricted-label"}\\n'
-        '{"prediction":"bad","reference":"good","cohort":"restricted-label"}\\n',
+        '{"prediction":"good","reference":"good","cohort":"restricted-label"}\n'
+        '{"prediction":"bad","reference":"good","cohort":"restricted-label"}\n',
         encoding="utf-8",
     )
     monkeypatch.chdir(tmp_path)
