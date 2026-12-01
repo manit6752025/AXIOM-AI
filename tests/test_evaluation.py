@@ -232,6 +232,16 @@ def test_baseline_comparison_rejects_different_slice_disclosure_thresholds():
     assert error.value.reason == "evaluation_configuration_mismatch"
 
 
+def test_mcp_slice_policy_validates_minimum_group_size():
+    from axiom.mcp.server import _validate_evaluation_slice_options
+
+    assert _validate_evaluation_slice_options("cohort", 20, 5, "prediction", "reference") == "cohort"
+    with pytest.raises(ValueError, match="Minimum evaluation slice samples"):
+        _validate_evaluation_slice_options("cohort", 20, 0, "prediction", "reference")
+    with pytest.raises(ValueError, match="Minimum evaluation slice samples"):
+        _validate_evaluation_slice_options(None, 20, 10_001, "prediction", "reference")
+
+
 def test_evaluator_rejects_unbounded_or_ambiguous_slice_configuration():
     payload = b'{"prediction":"a","reference":"a","group":"x"}\n'
     arguments = {
