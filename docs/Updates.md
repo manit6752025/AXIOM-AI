@@ -40,6 +40,8 @@ paths.
 | Ordinary Python package environment | Download the matching `axiom-all` wheel and verify the PyPI digest, wheel metadata, archive paths, and every RECORD entry before installation |
 | Source checkout or custom `AXIOM_SOURCE_REF` | Manual Git update only; the updater will not replace local source files or silently switch branches |
 
+Every downloaded release asset is checked against the release SHA-256 manifest before activation; a missing or mismatched digest aborts the update.
+
 The platform update method is selected from the installation, not from the
 operating system alone. For example, a Python virtual environment on Linux
 does not get treated as a PyInstaller bundle.
