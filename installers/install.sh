@@ -5,8 +5,8 @@ set -euo pipefail
 #
 #   AXIOM_RELEASE_TAG   Optional exact release tag, for example v0.3.0-beta.6.
 #                       When unset, the newest published non-draft GitHub release is selected.
-#   AXIOM_SOURCE_REF    Optional Git ref for the source fallback. It defaults
-#                       to AXIOM_RELEASE_TAG when pinned, otherwise main.
+#   AXIOM_SOURCE_REF    Optional custom Git ref for source installs. Custom
+#                       refs are recorded as manual source checkouts.
 #   AXIOM_INSTALL_DIR   User-scoped runtime/cache directory. Defaults to
 #                       ~/.local/share/axiom.
 #   AXIOM_BIN_DIR       Directory for the axiom symlink. Defaults to
@@ -38,7 +38,7 @@ Usage:
 
 Optional environment overrides:
   AXIOM_RELEASE_TAG=v0.3.0-beta.6  Install one exact GitHub release.
-  AXIOM_SOURCE_REF=main             Git ref for the source fallback.
+  AXIOM_SOURCE_REF=my-branch        Custom Git ref; custom refs update manually.
   AXIOM_INSTALL_DIR=/path/to/data   User-scoped runtime and release storage.
   AXIOM_BIN_DIR=/path/to/bin        Directory receiving the axiom symlink.
 
@@ -195,6 +195,31 @@ install_linux_bundle() {
   link_path "$release_dir" "$INSTALL_DIR/current"
   link_path "$INSTALL_DIR/current/AXIOM" "$BIN_DIR/axiom"
   AXIOM_BIN="$BIN_DIR/axiom"
+  write_install_marker "linux_onedir" "$tag" "$tag"
+}
+
+valid_source_ref() {
+  local reference="$1"
+  [[ "$reference" =~ ^[A-Za-z0-9][A-Za-z0-9._/-]{0,159}$ ]] || return 1
+  [[ "/$reference/" != *"/../"* ]]
+}
+
+write_install_marker() {
+  local channel="$1"
+  local tag="$2"
+  local source_ref="$3"
+  valid_release_tag "$tag" || die "refusing to record an invalid AXIOM release tag"
+  valid_source_ref "$source_ref" || die "refusing to record an unsafe AXIOM source ref"
+  case "$channel" in
+    linux_onedir|windows_exe|python_venv_source|source_checkout) ;;
+    *) die "refusing to record an unknown installation channel" ;;
+  esac
+  local marker="$INSTALL_DIR/.axiom-install.json"
+  local temporary="$INSTALL_DIR/.axiom-install.json.tmp.$"
+  printf '{"schema_version":1,"channel":"%s","release_tag":"%s","source_ref":"%s"}\n' \
+    "$channel" "$tag" "$source_ref" >"$temporary"
+  chmod 600 "$temporary"
+  mv -f -- "$temporary" "$marker"
 }
 
 install_from_source() {
@@ -218,8 +243,15 @@ DOWNLOAD_DIR="$(mktemp -d "$INSTALL_DIR/.download.XXXXXX")"
 
 case "$(uname -s)" in
   Darwin)
-    SOURCE_REF="${SOURCE_REF_OVERRIDE:-${REQUESTED_TAG:-main}}"
+    TAG="${REQUESTED_TAG:-$(latest_release_tag)}"
+    [[ -n "$TAG" ]] || die "could not determine an AXIOM release; set AXIOM_RELEASE_TAG explicitly"
+    valid_release_tag "$TAG" || die "GitHub returned an invalid AXIOM release tag: $TAG"
+    SOURCE_REF="${SOURCE_REF_OVERRIDE:-$TAG}"
+    valid_source_ref "$SOURCE_REF" || die "AXIOM_SOURCE_REF is not a safe Git reference"
     install_from_source "$SOURCE_REF"
+    CHANNEL="python_venv_source"
+    [[ "$SOURCE_REF" == "$TAG" ]] || CHANNEL="source_checkout"
+    write_install_marker "$CHANNEL" "$TAG" "$SOURCE_REF"
     ;;
   Linux)
     ARCH="$(uname -m)"
@@ -231,8 +263,15 @@ case "$(uname -s)" in
       valid_release_tag "$TAG" || die "GitHub returned an invalid AXIOM release tag: $TAG"
       install_linux_bundle "$TAG"
     else
-      SOURCE_REF="${SOURCE_REF_OVERRIDE:-${REQUESTED_TAG:-main}}"
+      TAG="${REQUESTED_TAG:-$(latest_release_tag)}"
+      [[ -n "$TAG" ]] || die "could not determine an AXIOM release; set AXIOM_RELEASE_TAG explicitly"
+      valid_release_tag "$TAG" || die "GitHub returned an invalid AXIOM release tag: $TAG"
+      SOURCE_REF="${SOURCE_REF_OVERRIDE:-$TAG}"
+      valid_source_ref "$SOURCE_REF" || die "AXIOM_SOURCE_REF is not a safe Git reference"
       install_from_source "$SOURCE_REF"
+      CHANNEL="python_venv_source"
+      [[ "$SOURCE_REF" == "$TAG" ]] || CHANNEL="source_checkout"
+      write_install_marker "$CHANNEL" "$TAG" "$SOURCE_REF"
     fi
     ;;
   *)
