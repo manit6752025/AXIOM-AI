@@ -45,9 +45,9 @@ def test_cli_exposes_minimum_slice_samples_and_coverage(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     data = tmp_path / "slices.jsonl"
     data.write_text(
-        '{"prediction":"yes","reference":"yes","cohort":"common"}\\n'
-        '{"prediction":"yes","reference":"yes","cohort":"common"}\\n'
-        '{"prediction":"no","reference":"yes","cohort":"private-rare"}\\n',
+        '{"prediction":"yes","reference":"yes","cohort":"common"}\n'
+        '{"prediction":"yes","reference":"yes","cohort":"common"}\n'
+        '{"prediction":"no","reference":"yes","cohort":"private-rare"}\n',
         encoding="utf-8",
     )
     result = CliRunner().invoke(app, [
