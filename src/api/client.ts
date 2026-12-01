@@ -2281,6 +2281,46 @@ export type RoadmapAudit = {
   items: RoadmapAuditItem[];
 };
 
+export type SoftwareUpdateInstallation = {
+  channel: "linux_onedir" | "windows_exe" | "python_venv_source" | "python_environment" | "source_checkout" | "unknown";
+  label: string;
+  release_tag: string | null;
+  source_ref: string | null;
+  update_supported: boolean;
+  detection: string;
+};
+export type SoftwareUpdateStatus = {
+  channel: "beta" | "stable";
+  current_version: string;
+  latest_version: string | null;
+  update_available: boolean;
+  release: {
+    tag_name: string;
+    name: string;
+    html_url: string | null;
+    published_at: string | null;
+    prerelease: boolean;
+  } | null;
+  installation: SoftwareUpdateInstallation;
+  update_method: string;
+  update_note?: string;
+};
+export type SoftwareUpdateResult = {
+  status: "installed" | "scheduled";
+  channel: "beta" | "stable";
+  previous_version: string;
+  target_version: string;
+  installation: SoftwareUpdateInstallation;
+  result: {
+    installed_version: string;
+    distribution: string;
+    verified_sha256?: string;
+    user_data_preserved: true;
+    restart_required: true;
+    activation?: "atomic_symlink_swap" | "scheduled_after_process_exit";
+  };
+};
+
 type ApiErrorBody = {
   request_id?: unknown;
   detail?: unknown;
@@ -2766,6 +2806,15 @@ export const axiomApi = {
     }),
 
   roadmapAudit: () => requestJson<RoadmapAudit>("/api/diagnostics/roadmap"),
+
+  softwareUpdateStatus: (channel: "beta" | "stable" = "beta") =>
+    requestJson<SoftwareUpdateStatus>(`/api/diagnostics/update?channel=${channel}`),
+
+  applySoftwareUpdate: (channel: "beta" | "stable" = "beta") =>
+    requestJson<SoftwareUpdateResult>("/api/diagnostics/update", {
+      method: "POST",
+      body: JSON.stringify({ channel, confirm: true }),
+    }),
 
   exportWorkspaceMetadata: async (): Promise<Blob> => {
     const requestId = globalThis.crypto?.randomUUID?.()
