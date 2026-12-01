@@ -546,18 +546,20 @@ def _extract_linux_bundle(payload: bytes, destination: Path) -> Path:
                 raise UpdateError("The Linux release archive contains too many entries.")
             for member in members:
                 name = member.name
-                path = Path(*name.split("/"))
+                normalized_name = name[:-1] if name.endswith("/") and member.isdir() else name
+                path_parts = normalized_name.split("/")
+                path = Path(*path_parts)
                 if (
-                    not name
-                    or name.startswith("/")
-                    or "\\" in name
-                    or any(part in {"", ".", ".."} for part in name.split("/"))
+                    not normalized_name
+                    or normalized_name.startswith("/")
+                    or "\\" in normalized_name
+                    or any(part in {"", ".", ".."} for part in path_parts)
                     or not path.parts
                     or path.parts[0] != "AXIOM"
-                    or name in seen
+                    or normalized_name in seen
                 ):
                     raise UpdateError("The Linux release archive contains an unsafe or duplicate path.")
-                seen.add(name)
+                seen.add(normalized_name)
                 if member.issym() or member.islnk() or not (member.isdir() or member.isfile()):
                     raise UpdateError("The Linux release archive contains a link or special file.")
                 if member.size < 0:
