@@ -366,15 +366,20 @@ def version():
 def update_axiom(
     ctx: typer.Context,
     channel: str = typer.Option("beta", "--channel", help="Release channel: beta (includes prereleases) or stable."),
-    check_only: bool = typer.Option(False, "--check", help="Check for a release without installing it."),
+    check_only: bool = typer.Option(False, "--check", help="Check the matching install channel without installing."),
     automatic: bool = typer.Option(False, "--auto", "--yes", "-y", help="Install the verified update without prompting."),
 ) -> None:
-    """Fetch the latest AXIOM release and safely update the active Python installation."""
+    """Check or install the latest release using the active AXIOM installation method."""
     try:
-        result = updater.check_for_update(__version__, channel=channel)
+        result = updater.get_update_status(__version__, channel=channel)
     except (updater.UpdateError, ValueError) as exc:
         _cli_error(str(exc))
+    installation = result["installation"]
     latest = result["latest_version"]
+    console.print(f"Installation: {installation['label']}")
+    console.print(f"Channel: {channel}")
+    if installation.get("release_tag"):
+        console.print(f"Installed release: {installation['release_tag']}")
     if latest is None:
         console.print(f"No published {channel} AXIOM release was found. No files were changed.")
         return
@@ -384,27 +389,35 @@ def update_axiom(
         else:
             console.print(f"AXIOM v{__version__} is already up to date on the {channel} channel.")
         return
-    release = result["release"] or {}
+    release = result.get("release") or {}
     console.print(f"Update available: AXIOM v{__version__} -> v{latest}")
     if release.get("html_url"):
         console.print(str(release["html_url"]))
     if check_only:
-        console.print("Check complete. Run 'axiom update --auto' to install the verified wheel.")
+        console.print("Check complete. Run 'axiom update --auto' to install the verified update.")
         return
+    if not installation.get("update_supported"):
+        _cli_error(
+            result.get("update_note")
+            or "This installation method does not support automatic updates. Use the matching package or source checkout workflow."
+        )
     non_interactive = bool((ctx.obj or {}).get("non_interactive")) or not sys.stdin.isatty()
     if not automatic:
         if non_interactive:
             _cli_error("An update is available; use 'axiom update --auto' to install it without a prompt.")
-        if not typer.confirm(f"Install AXIOM v{latest} into the active Python environment?", default=False):
+        if not typer.confirm(f"Install AXIOM v{latest} using {installation['label']}?", default=False):
             console.print("Update cancelled. Your current installation was left unchanged.")
             return
     try:
-        installed = updater.download_and_install(latest)
+        installed = updater.download_and_install_for_installation(latest)
     except updater.UpdateError as exc:
         _cli_error(str(exc))
-    console.print(f"[bold green]AXIOM v{installed['installed_version']} installed[/bold green].")
-    console.print("Your models, workspaces, account data and browser storage were left in place.")
-    console.print("Restart AXIOM (and the Control Center) to load the updated application.")
+    console.print(f"[bold green]AXIOM v{installed['installed_version']} update prepared[/bold green].")
+    console.print("Your workspaces, models, account data and browser storage were left in place.")
+    if installed.get("activation") == "scheduled_after_process_exit":
+        console.print("The verified Windows executable is staged. Close AXIOM to let the installer swap it and run its version check.")
+    else:
+        console.print("Restart AXIOM (and the Control Center) to load the updated application.")
 
 
 def _frontend_dependency_mismatches(source_root: Path) -> list[str]:
