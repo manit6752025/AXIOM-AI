@@ -34,9 +34,14 @@ paths.
 
 | Installation | Update method |
 | --- | --- |
-| Linux x86_64 onedir bundle | Download the release tarball and `SHA256SUMS`; verify the digest, reject archive traversal/links/special files, extract into a new version directory, then atomically switch the `current` symlink |
-| Windows x64 executable | Download and verify the exact release executable; stage a helper that waits until AXIOM processes exit, backs up the old executable, swaps the new one, checks its version, and rolls back on failure |
-| macOS and non-x86 Linux release virtual environment | Upgrade the managed virtual environment from the exact published Git release tag |
+| Linux x86_64 onedir bundle | Download and verify the release tarball, safely extract a new version directory, then atomically switch the `current` symlink |
+| Linux single-file `.elf` install | Verify the standalone executable asset, put it in a versioned release directory, then atomically switch `current` |
+| Linux AppImage | Detect the exact launched AppImage through the AppImage runtime, verify the matching asset and atomically replace only that image file |
+| Debian/Ubuntu `.deb` | Package-manager managed; update with APT/dpkg or install the matching verified `.deb`. AXIOM will not overwrite dpkg-owned files |
+| Windows standalone executable | Verify the release executable, stage a helper that waits until AXIOM processes exit, back up the old executable, swap the new one, verify its version and marker, and roll back on failure |
+| Windows MSI | Windows Installer managed; update with the matching MSI. AXIOM will not overwrite MSI-owned files |
+| macOS standalone CLI | Verify the release tarball and its embedded executable SHA-256 manifest, then atomically replace the managed `~/.local/bin/axiom` file with rollback |
+| macOS/non-x86 Linux managed virtual environment | Upgrade the managed virtual environment from the exact published Git release tag |
 | Ordinary Python package environment | Download the matching `axiom-all` wheel and verify the PyPI digest, wheel metadata, archive paths, and every RECORD entry before installation |
 | Source checkout or custom `AXIOM_SOURCE_REF` | Manual Git update only; the updater will not replace local source files or silently switch branches |
 
