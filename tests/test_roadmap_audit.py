@@ -122,7 +122,7 @@ def test_audit_requires_the_canonical_roadmap_filename(tmp_path: Path, monkeypat
 def test_audit_preserves_the_four_repository_status_classes(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     monkeypatch.chdir(tmp_path)
     rows = []
-    for number in range(1, 191):
+    for number in range(1, 192):
         if number <= 29:
             status = "Implemented; tests passing"
         elif number <= 51:
@@ -144,7 +144,7 @@ def test_roadmap_cli_emits_machine_readable_audit(tmp_path: Path, monkeypatch: p
 
     from axiom.cli.roadmap import roadmap_app
 
-    rows = [f"- [R{number:03d} · Planned] Item {number}" for number in range(1, 191)]
+    rows = [f"- [R{number:03d} · Planned] Item {number}" for number in range(1, 192)]
     source = _write_roadmap(tmp_path / "ROADMAP.md", rows)
     app = typer.Typer()
     app.add_typer(roadmap_app, name="roadmap")
