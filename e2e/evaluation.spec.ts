@@ -16,8 +16,8 @@ const evaluationReport = {
   },
   fields: { prediction: "prediction", reference: "reference", split: null, selected_split: null, slice: "cohort", slice_minimum_samples: 2 },
   counts: {
-    lines_scanned: 3,
-    valid_samples: 3,
+    lines_scanned: 4,
+    valid_samples: 4,
     invalid_json_rows: 0,
     non_object_rows: 0,
     overlong_rows: 0,
@@ -35,8 +35,8 @@ const evaluationReport = {
     minimum_group_samples: 2,
     suppressed_groups: 1,
     suppressed_group_rows: 1,
-    coverage: { total_valid_rows: 3, reported_group_rows: 2, suppressed_group_rows: 1, overflow_rows: 0, unavailable_rows: 0, reported_row_coverage: 2 / 3, classified_row_coverage: 1, source_scan_complete: true, scope: "complete_file" },
-    groups: [{ id: "sha256:" + "c".repeat(64), samples: 2, metrics: {
+    coverage: { total_valid_rows: 4, reported_group_rows: 3, suppressed_group_rows: 1, overflow_rows: 0, unavailable_rows: 0, reported_row_coverage: 3 / 4, classified_row_coverage: 1, source_scan_complete: true, scope: "complete_file" },
+    groups: [{ id: "sha256:" + "c".repeat(64), samples: 3, metrics: {
       exact_match: 0.5,
       normalized_exact_match: 0.5,
       token_precision_micro: 0.75,
@@ -127,10 +127,10 @@ test("evaluation form submits selected fields and displays persisted aggregate r
     baseline: false,
     experiment_id: "11111111111111111111111111111111",
   });
-  await expect(page.getByText(/3 samples · exact 0.500/)).toBeVisible();
+  await expect(page.getByText(/4 samples · exact 0.500/)).toBeVisible();
   await expect(page.getByText("Precomputed outputs only", { exact: true })).toBeVisible();
   await expect(page.getByText(/Slice aggregates · sha256:cccccccccccc n=2 token F1=0.750/)).toBeVisible();
-  await expect(page.getByText(/1 small groups suppressed · 66.7% visible-row coverage/)).toBeVisible();
+  await expect(page.getByText(/1 small groups suppressed · 75.0% visible-row coverage/)).toBeVisible();
 
   const [download] = await Promise.all([
     page.waitForEvent("download"),
