@@ -74,9 +74,9 @@ def test_roadmap_audit_accepts_a_190_item_declared_scope() -> None:
 
 def test_roadmap_audit_detects_out_of_range_ids() -> None:
     markdown = (
-        "## Product roadmap — 1 scoped deliverable\\n"
-        "- [R001 · Planned] Valid item\\n"
-        "- [R1000 · Planned] Out-of-range item\\n"
+        "## Product roadmap — 1 scoped deliverable\n"
+        "- [R001 · Planned] Valid item\n"
+        "- [R1000 · Planned] Out-of-range item\n"
     )
     issues = release_smoke.roadmap_issues(markdown)
     assert any("Unexpected roadmap IDs: R1000" in issue for issue in issues)
@@ -551,12 +551,12 @@ def test_hardware_snapshot_release_smoke_requires_opt_in_api_cli_and_gui_contrac
     panel = (ROOT / "src/components/HardwareSnapshotPanel.tsx").read_text(encoding="utf-8")
     app = (ROOT / "src/App.tsx").read_text(encoding="utf-8")
     e2e = (ROOT / "e2e/hardware-snapshots.spec.ts").read_text(encoding="utf-8")
-    tests = "\\n".join((ROOT / path).read_text(encoding="utf-8") for path in (
+    tests = "\n".join((ROOT / path).read_text(encoding="utf-8") for path in (
         "tests/test_hardware_snapshots.py",
         "tests/test_hardware_snapshots_api.py",
         "tests/test_hardware_snapshots_cli.py",
     ))
-    docs = "\\n".join((ROOT / path).read_text(encoding="utf-8") for path in (
+    docs = "\n".join((ROOT / path).read_text(encoding="utf-8") for path in (
         "docs/API.md", "docs/wiki/CLI-Reference.md", "docs/Storage-Schemas-and-Migrations.md",
     ))
     assert release_smoke.hardware_snapshot_issues(
@@ -706,9 +706,9 @@ def test_supply_chain_contract_requires_spdx_and_explicit_dependency_audit() -> 
         "test_vulnerability_scan_rejects_duplicate_json_object_keys"
     )
     api_tests = (
-        "test_security_supply_chain_api_returns_spdx_sbom\\n"
-        "test_security_supply_chain_api_requires_explicit_network_authorization\\n"
-        "test_security_supply_chain_api_runs_only_authorized_bounded_dependency_scan\\n"
+        "test_security_supply_chain_api_returns_spdx_sbom\n"
+        "test_security_supply_chain_api_requires_explicit_network_authorization\n"
+        "test_security_supply_chain_api_runs_only_authorized_bounded_dependency_scan\n"
         "test_security_supply_chain_api_rejects_coerced_network_authorization_values"
     )
     e2e = (
@@ -878,8 +878,8 @@ def test_quality_gates_require_python_node_and_release_artifact_security_checks(
     )
     full_steps = workflow["jobs"]["full-validation"]["steps"]
     cross_platform_steps = workflow["jobs"]["cross-platform-smoke"]["steps"]
-    full_runs = "\\n".join(step.get("run", "") for step in full_steps)
-    cross_runs = "\\n".join(step.get("run", "") for step in cross_platform_steps)
+    full_runs = "\n".join(step.get("run", "") for step in full_steps)
+    cross_runs = "\n".join(step.get("run", "") for step in cross_platform_steps)
 
     assert any(
         step.get("run") == "npm audit --audit-level=high"
