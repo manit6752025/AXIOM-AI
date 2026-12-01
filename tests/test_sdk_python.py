@@ -319,7 +319,7 @@ def test_python_sdk_prediction_job_methods_reject_unsafe_ids_and_invalid_inputs(
 def test_python_sdk_exposes_read_only_diagnostics_and_security_operations(api_server):
     with AxiomClient(api_server) as client:
         assert client.workspace_diagnostics()["status"] == "healthy"
-        assert client.roadmap_audit()["deliverable_count"] == 140
+        assert client.roadmap_audit()["deliverable_count"] == 190
         assert client.runtime_traces(limit=17, offset=4, search="engine")["limit"] == 17
         assert client.security_audit()["schema_version"] == 1
         assert client.software_bill_of_materials()["spdxVersion"] == "SPDX-2.3"

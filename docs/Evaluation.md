@@ -99,7 +99,7 @@ axiom evaluation compare-experiments <baseline-experiment-id> <candidate-experim
 The machine-readable comparison requires two distinct saved experiment IDs and
 at least one complete linked offline evaluation per experiment. Every included
 run must share the same full comparison-corpus SHA-256, reference field, split
-configuration, and sample count. Incomplete or partial reports are excluded and
+configuration, slice field and minimum disclosure threshold, and sample count. Incomplete or partial reports are excluded and
 counted. Scores are summarized by mean, sample standard deviation, minimum,
 maximum, and contributing run IDs.
 

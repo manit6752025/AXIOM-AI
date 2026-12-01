@@ -182,6 +182,42 @@ def test_api_compares_repeated_evaluations_linked_to_saved_plan_snapshots(tmp_pa
         })
         assert incompatible.status_code == 422
 
+        policy_baseline_response = client.post("/api/workspace/experiments", json={
+            "name": "Baseline privacy policy",
+            "parameter_billions": 7,
+            "method": "qlora",
+        })
+        policy_candidate_response = client.post("/api/workspace/experiments", json={
+            "name": "Candidate privacy policy",
+            "parameter_billions": 7,
+            "method": "lora",
+        })
+        assert policy_baseline_response.status_code == 201, policy_baseline_response.text
+        assert policy_candidate_response.status_code == 201, policy_candidate_response.text
+        policy_baseline_id = policy_baseline_response.json()["experiment"]["id"]
+        policy_candidate_id = policy_candidate_response.json()["experiment"]["id"]
+
+        for experiment_id, minimum in (
+            (policy_baseline_id, 2),
+            (policy_candidate_id, 3),
+        ):
+            policy_run = client.post("/api/evaluation/runs", json={
+                "path": "baseline-a.jsonl",
+                "prediction_field": "prediction",
+                "reference_field": "reference",
+                "slice_field": "cohort",
+                "min_slice_samples": minimum,
+                "experiment_id": experiment_id,
+            })
+            assert policy_run.status_code == 201, policy_run.text
+
+        policy_mismatch = client.post("/api/evaluation/experiment-comparisons", json={
+            "baseline_experiment_id": policy_baseline_id,
+            "candidate_experiment_id": policy_candidate_id,
+            "metric": "exact_match",
+        })
+        assert policy_mismatch.status_code == 422
+
         missing = client.post("/api/evaluation/experiment-comparisons", json={
             "baseline_experiment_id": "0" * 32,
             "candidate_experiment_id": candidate_id,
