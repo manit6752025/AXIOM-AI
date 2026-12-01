@@ -2282,7 +2282,7 @@ export type RoadmapAudit = {
 };
 
 export type SoftwareUpdateInstallation = {
-  channel: "linux_onedir" | "windows_exe" | "python_venv_source" | "python_environment" | "source_checkout" | "unknown";
+  channel: "linux_onedir" | "linux_singlefile" | "linux_appimage" | "linux_deb" | "windows_exe" | "windows_msi" | "macos_binary" | "python_venv_source" | "python_environment" | "source_checkout" | "unknown";
   label: string;
   release_tag: string | null;
   source_ref: string | null;
