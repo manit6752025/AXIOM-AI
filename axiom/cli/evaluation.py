@@ -20,6 +20,8 @@ from axiom.evaluation.jsonl import (
     DEFAULT_MAX_BYTES,
     DEFAULT_MAX_LINE_BYTES,
     DEFAULT_MAX_ROWS,
+    DEFAULT_MIN_EVALUATION_SLICE_SAMPLES,
+    MAX_EVALUATION_SLICE_MIN_SAMPLES,
     evaluate_jsonl_stream,
 )
 from axiom.evaluation.service import persist_evaluation_run
@@ -40,6 +42,7 @@ def register_evaluation_cli(app: typer.Typer) -> None:
         split_value: str | None = typer.Option(None, "--split-value"),
         slice_field: str | None = typer.Option(None, "--slice-field", help="Aggregate metrics by a categorical field without returning its value."),
         max_slices: int = typer.Option(20, "--max-slices", min=1, max=100, help="Maximum distinct aggregate-only slices (1–100)."),
+        min_slice_samples: int = typer.Option(DEFAULT_MIN_EVALUATION_SLICE_SAMPLES, "--min-slice-samples", min=1, max=MAX_EVALUATION_SLICE_MIN_SAMPLES, help="Minimum rows required before a slice group is disclosed (1–10000)."),
         name: str | None = typer.Option(None, "--name"),
         model_label: str | None = typer.Option(None, "--model-label"),
         baseline: bool = typer.Option(False, "--baseline", help="Mark this immutable run as a comparison baseline."),
@@ -92,6 +95,7 @@ def register_evaluation_cli(app: typer.Typer) -> None:
                     split_value=split_value,
                     slice_field=slice_field,
                     max_slices=max_slices,
+                    min_slice_samples=min_slice_samples,
                     max_bytes=max_bytes,
                     max_rows=max_rows,
                     max_line_bytes=max_line_bytes,
@@ -130,6 +134,8 @@ def register_evaluation_cli(app: typer.Typer) -> None:
             slices = report["slices"]
             console.print(
                 f"Aggregate slices: {len(slices['groups'])}/{slices['max_groups']} groups · "
+                f"{slices['suppressed_groups']} suppressed small groups · "
+                f"{slices['coverage']['reported_row_coverage']:.1%} row coverage · "
                 f"{report['counts']['slice_unavailable_rows']} rows without a usable category · "
                 f"{report['counts']['slice_overflow_rows']} rows beyond the group limit"
             )
