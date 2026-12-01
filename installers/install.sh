@@ -124,15 +124,28 @@ latest_release_tag() {
     endpoint="https://api.github.com/repos/$REPO/releases/latest"
   fi
   download_file "$endpoint" "$response"
-  awk '
-    /"tag_name"[[:space:]]*:/ {
-      line = $0
-      sub(/^.*"tag_name"[[:space:]]*:[[:space:]]*"/, "", line)
-      sub(/".*$/, "", line)
-      print line
-      exit
-    }
-  ' "$response"
+  if [[ "$RELEASE_CHANNEL" == "stable" ]]; then
+    awk '
+      /"tag_name"[[:space:]]*:/ {
+        line = $0
+        sub(/^.*"tag_name"[[:space:]]*:[[:space:]]*"/, "", line)
+        sub(/".*$/, "", line)
+        print line
+        exit
+      }
+    ' "$response"
+  else
+    awk '
+      /"tag_name"[[:space:]]*:/ {
+        tag = $0
+        sub(/^.*"tag_name"[[:space:]]*:[[:space:]]*"/, "", tag)
+        sub(/".*$/, "", tag)
+      }
+      /"prerelease"[[:space:]]*:[[:space:]]*true/ {
+        if (tag != "") { print tag; exit }
+      }
+    ' "$response"
+  fi
 }
 
 link_path() {
