@@ -38,6 +38,7 @@ def test_bounded_evaluator_computes_documented_metrics_without_values():
     assert len(create_output_manifest(report)["sha256"]) == 64
     assert "Answer" not in json.dumps(report)
     assert report["privacy"]["raw_values_persisted"] is False
+    assert report["slices"]["coverage"] is None
 
 
 def test_evaluator_reports_scan_limits_and_fully_hashes_discarded_long_rows():
@@ -195,6 +196,40 @@ def test_evaluator_suppresses_small_groups_and_reports_disclosure_coverage():
     }
     encoded = json.dumps(report)
     assert "rare-private-label" not in encoded
+
+
+def test_baseline_comparison_rejects_different_slice_disclosure_thresholds():
+    from axiom.evaluation.jsonl import BaselineCorpusMismatchError, compare_to_baseline
+    import pytest
+
+    payload = b"".join(
+        b'{"prediction":"yes","reference":"yes","cohort":"same"}\\n'
+        for _ in range(5)
+    )
+
+    def evaluate(minimum):
+        return evaluate_jsonl_stream(
+            io.BytesIO(payload),
+            path="eval.jsonl",
+            file_name="eval.jsonl",
+            file_size_bytes=len(payload),
+            prediction_field="prediction",
+            reference_field="reference",
+            slice_field="cohort",
+            min_slice_samples=minimum,
+        )
+
+    baseline = evaluate(5)
+    candidate = evaluate(4)
+    with pytest.raises(BaselineCorpusMismatchError) as error:
+        compare_to_baseline(
+            candidate,
+            {"id": "baseline-run", "report": baseline},
+            baseline_run_id="baseline-run",
+            metric="exact_match",
+            regression_tolerance=0,
+        )
+    assert error.value.reason == "evaluation_configuration_mismatch"
 
 
 def test_evaluator_rejects_unbounded_or_ambiguous_slice_configuration():
