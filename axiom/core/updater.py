@@ -270,7 +270,7 @@ _INSTALL_CHANNELS = {
     "windows_exe": "Windows standalone executable",
     "python_venv_source": "Python virtual environment (release source)",
     "python_environment": "Python package environment",
-    "source_checkout": "Source checkout",
+    "source_checkout": "Pinned or local source checkout",
     "unknown": "Unrecognised installation",
 }
 _INSTALL_TAG_RE = re.compile(r"^v?\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$")
@@ -289,7 +289,7 @@ def _read_install_marker(marker: Path) -> dict[str, Any] | None:
     if not isinstance(payload, dict) or payload.get("schema_version") != 1:
         return None
     channel = payload.get("channel")
-    if channel not in {"linux_onedir", "windows_exe", "python_venv_source"}:
+    if channel not in {"linux_onedir", "windows_exe", "python_venv_source", "source_checkout"}:
         return None
     tag = payload.get("release_tag")
     if not isinstance(tag, str) or not _INSTALL_TAG_RE.fullmatch(tag):
@@ -610,21 +610,44 @@ def _install_linux_bundle(version: str, installation: dict[str, Any]) -> dict[st
     asset_name = f"AXIOM-{tag}-linux-x64.tar.gz"
     payload, digest = _release_asset_bytes(tag, asset_name, max_bytes=MAX_RELEASE_ASSET_BYTES)
     staging_root = Path(tempfile.mkdtemp(prefix=".axiom-update-", dir=root))
+    current = root / "current"
+    previous_target: str | None = None
+    if current.is_symlink():
+        previous_target = os.readlink(current)
+    elif current.exists():
+        shutil.rmtree(staging_root, ignore_errors=True)
+        raise UpdateError("The managed AXIOM current path is not a symbolic link; refusing to replace it.")
+    activated = False
     try:
         extracted = _extract_linux_bundle(payload, staging_root / "extracted")
         os.replace(extracted, new_release)
-        current = root / "current"
-        if current.exists() and not current.is_symlink():
-            raise UpdateError("The managed AXIOM current path is not a symbolic link; refusing to replace it.")
         next_link = root / f".current-{uuid.uuid4().hex}"
         try:
-            os.symlink(str(new_release), next_link, target_is_directory=True)
+            os.symlink(str(new_release / "AXIOM"), next_link, target_is_directory=True)
             os.replace(next_link, current)
+            activated = True
         finally:
             next_link.unlink(missing_ok=True)
         _write_install_marker(root, channel="linux_onedir", tag=tag, source_ref=tag)
     except (OSError, UpdateError) as exc:
-        if new_release.exists() and not (root / "current").resolve(strict=False) == new_release:
+        if activated:
+            rollback_link = root / f".current-rollback-{uuid.uuid4().hex}"
+            try:
+                if previous_target is None:
+                    current.unlink(missing_ok=True)
+                else:
+                    os.symlink(previous_target, rollback_link, target_is_directory=True)
+                    os.replace(rollback_link, current)
+            except OSError:
+                # Preserve both releases rather than deleting the active path
+                # when the previous current target cannot be restored.
+                raise UpdateError(
+                    "The new Linux release was staged but activation metadata failed, "
+                    "and AXIOM could not restore the previous current symlink. Inspect the install directory before retrying."
+                ) from None
+            finally:
+                rollback_link.unlink(missing_ok=True)
+        if new_release.exists() and not (current.resolve(strict=False) == new_release / "AXIOM"):
             shutil.rmtree(new_release, ignore_errors=True)
         if isinstance(exc, UpdateError):
             raise
@@ -639,7 +662,6 @@ def _install_linux_bundle(version: str, installation: dict[str, Any]) -> dict[st
         "restart_required": True,
         "activation": "atomic_symlink_swap",
     }
-
 
 def _powershell_literal(value: str) -> str:
     return "'" + value.replace("'", "''") + "'"
