@@ -105,6 +105,74 @@ def test_roadmap_ui_contract_uses_the_api_declared_scope() -> None:
     failures = release_smoke.roadmap_ui_issues(fixed_milestone, client)
     assert any("fixed milestone" in issue for issue in failures)
 
+def test_software_update_contract_covers_installation_detection_and_confirmation() -> None:
+    app = '''
+    | "updates"
+    { id: "updates", label: "Software updates" }
+    updates: { label: "Software updates" }
+    case "updates": return <SoftwareUpdatesPage />;
+    function SoftwareUpdatesPage() {
+      axiomApi.softwareUpdateStatus
+      axiomApi.applySoftwareUpdate
+      aria-label="AXIOM update channel"
+      MANUAL SOURCE UPDATE
+    }
+    '''
+    client = """
+    export type SoftwareUpdateStatus
+    export type SoftwareUpdateInstallation
+    softwareUpdateStatus:
+    applySoftwareUpdate:
+    10 * 60_000
+    """
+    api = """
+    @router.get("/update")
+    @router.post("/update")
+    Explicit update confirmation is required.
+    release_channel=status["channel"]
+    """
+    updater = """
+    def detect_installation(
+    def get_update_status(
+    def download_and_install_for_installation(
+    def _install_linux_bundle(
+    def _install_windows_executable(
+    def _install_source_venv(
+    def _release_asset_bytes(
+    source_checkout
+    """
+    cli = '@app.command("update") --check --auto download_and_install_for_installation'
+    bash = 'write_install_marker linux_onedir python_venv_source source_checkout release_channel SOURCE_REF="${SOURCE_REF_OVERRIDE:-$TAG}"'
+    windows = 'ValidateSet("beta", "stable") channel = "windows_exe" release_channel = $Channel'
+    e2e = """
+    Software Updates detects the install source
+    Install v0.4.0-beta.1
+    MANUAL SOURCE UPDATE
+    """
+    tests = """
+    test_update_status_uses_installation_default
+    test_update_apply_requires_strict_explicit_confirmation
+    test_update_cli_check_uses_detected_channel
+    test_update_cli_refuses_automatic_source_checkout_mutation
+    """
+    docs = "axiom update --check axiom update --auto source checkout SHA-256"
+
+    args = (app, client, api, updater, cli, bash, windows, e2e, tests, docs)
+    assert release_smoke.software_update_issues(*args) == []
+
+    missing_confirmation = api.replace("Explicit update confirmation is required.", "")
+    failures = release_smoke.software_update_issues(
+        app, client, missing_confirmation, updater, cli, bash, windows, e2e, tests, docs,
+    )
+    assert any("Explicit update confirmation is required." in item for item in failures)
+
+    missing_installer_marker = bash.replace("write_install_marker", "write_metadata")
+    failures = release_smoke.software_update_issues(
+        app, client, api, updater, cli, missing_installer_marker, windows, e2e, tests, docs,
+    )
+    assert any("Bash installer" in item and "write_install_marker" in item for item in failures)
+
+
 def test_roadmap_audit_requires_a_scope_declaration() -> None:
     markdown = "\n".join(
         f"- [R{i:03d} · Planned] Requirement {i}."

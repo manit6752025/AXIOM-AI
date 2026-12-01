@@ -412,6 +412,7 @@ def test_windows_update_verifies_asset_and_stages_post_exit_rollback_script(tmp_
     assert "Move-Item -LiteralPath $destination -Destination $backup" in helper
     assert "Move-Item -LiteralPath $backup -Destination $destination" in helper
     assert "AXIOM version check failed after update" in helper
+    assert 'Get-Process -Name "AXIOM"' in helper
     assert spawned and spawned[0][0][0] == "powershell.exe"
 
 
@@ -471,5 +472,154 @@ def test_update_status_exposes_install_channel_without_local_paths(monkeypatch):
     assert status["update_method"] == "linux_onedir"
     assert status["installation"]["update_supported"] is True
     assert "/private/home" not in json.dumps(status)
+
+
+
+
+def test_update_dispatcher_carries_selected_channel_into_installer_metadata(monkeypatch):
+    captured = []
+    monkeypatch.setattr(
+        updater,
+        "_install_windows_executable",
+        lambda version, installation: captured.append((version, installation.copy())) or {
+            "installed_version": version,
+            "distribution": "windows_exe",
+        },
+    )
+    result = updater.download_and_install_for_installation(
+        "0.4.0",
+        {
+            "channel": "windows_exe",
+            "install_root": "C:/AXIOM",
+            "release_channel": "beta",
+        },
+        release_channel="stable",
+    )
+    assert result["distribution"] == "windows_exe"
+    assert captured[0][1]["release_channel"] == "stable"
+
+
+
+
+def test_update_cli_check_uses_detected_channel_without_installing(monkeypatch):
+    from typer.testing import CliRunner
+
+    from axiom.cli.main import app
+
+    captured = []
+    monkeypatch.setattr(
+        updater,
+        "get_update_status",
+        lambda version, channel=None: captured.append((version, channel)) or {
+            "channel": "stable",
+            "current_version": "0.3.0",
+            "latest_version": "0.4.0",
+            "update_available": True,
+            "release": {"tag_name": "v0.4.0", "name": "AXIOM 0.4.0", "html_url": "https://example.invalid"},
+            "installation": {
+                "channel": "python_environment",
+                "label": "Python package environment",
+                "release_tag": "0.3.0",
+                "release_channel": "stable",
+                "update_supported": True,
+                "detection": "active_python_interpreter",
+            },
+            "update_method": "python_environment",
+        },
+    )
+    monkeypatch.setattr(
+        updater,
+        "download_and_install_for_installation",
+        lambda *args, **kwargs: pytest.fail("check-only must never install"),
+    )
+
+    result = CliRunner().invoke(app, ["update", "--check"])
+    assert result.exit_code == 0, result.output
+    assert captured[0][1] is None
+    assert "stable" in result.output.lower()
+    assert "Update available" in result.output
+    assert "Check complete" in result.output
+
+
+def test_update_cli_auto_passes_detected_channel_to_dispatcher(monkeypatch):
+    from typer.testing import CliRunner
+
+    from axiom.cli.main import app
+
+    monkeypatch.setattr(
+        updater,
+        "get_update_status",
+        lambda version, channel=None: {
+            "channel": "stable",
+            "current_version": "0.3.0",
+            "latest_version": "0.4.0",
+            "update_available": True,
+            "release": {"tag_name": "v0.4.0"},
+            "installation": {
+                "channel": "windows_exe",
+                "label": "Windows standalone executable",
+                "release_tag": "v0.3.0",
+                "release_channel": "stable",
+                "update_supported": True,
+                "detection": "installer_marker",
+            },
+            "update_method": "windows_exe",
+        },
+    )
+    calls = []
+    monkeypatch.setattr(
+        updater,
+        "download_and_install_for_installation",
+        lambda version, installation=None, *, release_channel=None: calls.append(
+            (version, release_channel)
+        ) or {
+            "installed_version": version,
+            "distribution": "windows_exe",
+            "user_data_preserved": True,
+            "restart_required": True,
+            "activation": "scheduled_after_process_exit",
+        },
+    )
+
+    result = CliRunner().invoke(app, ["update", "--auto"])
+    assert result.exit_code == 0, result.output
+    assert calls == [("0.4.0", "stable")]
+    assert "scheduled" in result.output.lower() or "staged" in result.output.lower()
+
+
+def test_update_cli_refuses_automatic_source_checkout_mutation(monkeypatch):
+    from typer.testing import CliRunner
+
+    from axiom.cli.main import app
+
+    monkeypatch.setattr(
+        updater,
+        "get_update_status",
+        lambda version, channel=None: {
+            "channel": "beta",
+            "current_version": "0.3.0-beta.8",
+            "latest_version": "0.4.0-beta.1",
+            "update_available": True,
+            "release": {"tag_name": "v0.4.0-beta.1"},
+            "installation": {
+                "channel": "source_checkout",
+                "label": "Pinned or local source checkout",
+                "release_tag": "v0.3.0-beta.8",
+                "release_channel": "beta",
+                "update_supported": False,
+                "detection": "installer_marker",
+            },
+            "update_method": "source_checkout",
+            "update_note": "Update the checkout with Git; local modifications are preserved.",
+        },
+    )
+    monkeypatch.setattr(
+        updater,
+        "download_and_install_for_installation",
+        lambda *args, **kwargs: pytest.fail("source checkouts must not be overwritten"),
+    )
+    result = CliRunner().invoke(app, ["update", "--auto"])
+    assert result.exit_code != 0
+    assert "local modifications" in result.output
 
 

@@ -93,7 +93,9 @@ def apply_software_update(request: UpdateApplyRequest) -> dict:
         )
     try:
         installation = updater.detect_installation()
-        result = updater.download_and_install_for_installation(status["latest_version"], installation)
+        result = updater.download_and_install_for_installation(
+            status["latest_version"], installation, release_channel=status["channel"]
+        )
     except updater.UpdateError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from None
     return {
