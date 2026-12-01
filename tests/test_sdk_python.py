@@ -52,7 +52,7 @@ class _Handler(BaseHTTPRequestHandler):
         elif parsed.path == "/api/diagnostics/workspace":
             self._send(200, {"status": "healthy", "checks": []})
         elif parsed.path == "/api/diagnostics/roadmap":
-            self._send(200, {"status": "verified", "deliverable_count": 140})
+            self._send(200, {"status": "verified", "deliverable_count": 190})
         elif parsed.path == "/api/diagnostics/runtime-traces":
             self._send(200, {"traces": [], "total": 0, "limit": int(parse_qs(parsed.query).get("limit", ["50"])[0])})
         elif parsed.path == "/api/security/audit":

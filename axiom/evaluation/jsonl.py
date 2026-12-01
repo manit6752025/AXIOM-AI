@@ -17,6 +17,8 @@ MAX_EVALUATION_LINE_BYTES = 8 * 1024 * 1024
 METRIC_SCHEMA_VERSION = 1
 MAX_EVALUATION_SLICES = 100
 MAX_EVALUATION_SLICE_VALUE_CHARS = 256
+DEFAULT_MIN_EVALUATION_SLICE_SAMPLES = 5
+MAX_EVALUATION_SLICE_MIN_SAMPLES = 10_000
 
 
 def _slice_category_digest(value: Any) -> str | None:
@@ -108,6 +110,7 @@ def evaluate_jsonl_stream(
     max_line_bytes: int = DEFAULT_MAX_LINE_BYTES,
     slice_field: str | None = None,
     max_slices: int = 20,
+    min_slice_samples: int = DEFAULT_MIN_EVALUATION_SLICE_SAMPLES,
     on_valid_pair: Callable[[int, str, str], None] | None = None,
 ) -> dict[str, Any]:
     """Score a bounded stream and optionally aggregate privacy-safe categorical slices."""
@@ -120,6 +123,10 @@ def evaluate_jsonl_stream(
         raise ValueError("Slice field must be a distinct non-empty field name no longer than 160 characters.")
     if type(max_slices) is not int or not 1 <= max_slices <= MAX_EVALUATION_SLICES:
         raise ValueError(f"Maximum evaluation slices must be between 1 and {MAX_EVALUATION_SLICES}.")
+    if type(min_slice_samples) is not int or not 1 <= min_slice_samples <= MAX_EVALUATION_SLICE_MIN_SAMPLES:
+        raise ValueError(
+            f"Minimum evaluation slice samples must be between 1 and {MAX_EVALUATION_SLICE_MIN_SAMPLES}."
+        )
     _validate_options(
         file_size_bytes=file_size_bytes,
         prediction_field=prediction_field,
@@ -308,6 +315,44 @@ def evaluate_jsonl_stream(
     )
     exact_interval = _wilson_interval(exact_matches, valid_samples)
     normalized_interval = _wilson_interval(normalized_exact_matches, valid_samples)
+    visible_slice_groups: list[dict[str, Any]] = []
+    suppressed_slice_groups = 0
+    suppressed_slice_rows = 0
+    visible_slice_rows = 0
+    for category_digest, values in sorted(slice_accumulators.items()):
+        samples = values["valid_samples"]
+        if samples < min_slice_samples:
+            # Do not disclose even the opaque category identifier for a group
+            # that fails the configured minimum cohort size.
+            suppressed_slice_groups += 1
+            suppressed_slice_rows += samples
+            continue
+        visible_slice_rows += samples
+        visible_slice_groups.append(
+            {
+                "id": f"sha256:{category_digest}",
+                "samples": samples,
+                "metrics": aggregate_text_metrics(
+                    valid_samples=samples,
+                    exact_matches=values["exact_matches"],
+                    normalized_exact_matches=values["normalized_exact_matches"],
+                    prediction_tokens=values["prediction_tokens"],
+                    reference_tokens=values["reference_tokens"],
+                    overlapping_tokens=values["overlapping_tokens"],
+                ),
+            }
+        )
+    slice_coverage = {
+        "total_valid_rows": valid_samples,
+        "reported_group_rows": visible_slice_rows,
+        "suppressed_group_rows": suppressed_slice_rows,
+        "overflow_rows": slice_overflow_rows,
+        "unavailable_rows": slice_unavailable_rows,
+        "reported_row_coverage": visible_slice_rows / valid_samples,
+        "classified_row_coverage": (
+            visible_slice_rows + suppressed_slice_rows + slice_overflow_rows
+        ) / valid_samples,
+    }
     return {
         "metric_schema_version": METRIC_SCHEMA_VERSION,
         "evaluation_type": "offline_text_metrics",
@@ -331,6 +376,7 @@ def evaluate_jsonl_stream(
             "split": split_field,
             "selected_split": split_value,
             "slice": slice_field,
+            "slice_minimum_samples": min_slice_samples if slice_field is not None else None,
         },
         "counts": {
             "lines_scanned": lines_scanned,
@@ -349,22 +395,12 @@ def evaluate_jsonl_stream(
             "enabled": slice_field is not None,
             "field": slice_field,
             "max_groups": max_slices if slice_field is not None else 0,
+            "minimum_group_samples": min_slice_samples if slice_field is not None else None,
             "selection_method": "lowest_sha256_category_ids",
-            "groups": [
-                {
-                    "id": f"sha256:{category_digest}",
-                    "samples": values["valid_samples"],
-                    "metrics": aggregate_text_metrics(
-                        valid_samples=values["valid_samples"],
-                        exact_matches=values["exact_matches"],
-                        normalized_exact_matches=values["normalized_exact_matches"],
-                        prediction_tokens=values["prediction_tokens"],
-                        reference_tokens=values["reference_tokens"],
-                        overlapping_tokens=values["overlapping_tokens"],
-                    ),
-                }
-                for category_digest, values in sorted(slice_accumulators.items())
-            ],
+            "groups": visible_slice_groups,
+            "suppressed_groups": suppressed_slice_groups,
+            "suppressed_group_rows": suppressed_slice_rows,
+            "coverage": slice_coverage,
             "identifiers_hashed": True,
             "raw_values_returned": False,
         },
@@ -922,6 +958,7 @@ def compare_to_baseline(
         or baseline_fields.get("split") != current_fields.get("split")
         or baseline_fields.get("selected_split") != current_fields.get("selected_split")
         or baseline_fields.get("slice") != current_fields.get("slice")
+        or baseline_fields.get("slice_minimum_samples") != current_fields.get("slice_minimum_samples")
     ):
         raise BaselineCorpusMismatchError("evaluation_configuration_mismatch")
     baseline_comparison_digest = baseline_manifest.get("comparison_corpus_sha256")
