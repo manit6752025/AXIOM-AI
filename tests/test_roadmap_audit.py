@@ -72,7 +72,8 @@ def test_audit_reports_missing_duplicate_and_unknown_statuses(tmp_path: Path, mo
     report = audit_roadmap(_write_roadmap(tmp_path / "ROADMAP.md", rows))
     assert report["integrity"]["ok"] is False
     assert report["integrity"]["duplicate_ids"] == ["R001"]
-    assert "R190" in report["integrity"]["missing_ids"]\n    assert report["integrity"]["unexpected_ids"] == ["R1000"]
+    assert "R190" in report["integrity"]["missing_ids"]
+    assert report["integrity"]["unexpected_ids"] == ["R1000"]
     assert report["integrity"]["unknown_status_ids"] == ["R001"]
 
 
