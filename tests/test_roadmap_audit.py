@@ -8,9 +8,10 @@ import pytest
 from axiom.core.roadmap import audit_roadmap
 
 
-def _write_roadmap(path: Path, rows: list[str]) -> Path:
+def _write_roadmap(path: Path, rows: list[str], declared_total: int = 140) -> Path:
     path.write_text(
         "# Roadmap\n\n<!-- AXIOM-ROADMAP-UPDATE:START -->\n"
+        f"## Product roadmap — {declared_total} scoped deliverables\n"
         "### 01 · Test group\n" + "\n".join(rows) +
         "\n<!-- AXIOM-ROADMAP-UPDATE:END -->\n",
         encoding="utf-8",
@@ -31,6 +32,38 @@ def test_audit_parses_all_140_known_statuses_and_group_names(tmp_path: Path, mon
     assert report["items"][0]["group"] == "Test group"
     assert report["items"][-1]["id"] == "R140"
     json.dumps(report)
+
+
+
+def test_audit_accepts_a_190_item_declared_scope(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.chdir(tmp_path)
+    rows = [f"- [R{number:03d} · Planned] Expanded deliverable {number}" for number in range(1, 191)]
+    report = audit_roadmap(_write_roadmap(tmp_path / "ROADMAP.md", rows, declared_total=190))
+    assert report["integrity"]["ok"] is True
+    assert report["integrity"]["expected_items"] == 190
+    assert report["total"] == 190
+    assert report["items"][-1]["id"] == "R190"
+
+
+def test_audit_rejects_missing_or_out_of_range_declared_total(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.chdir(tmp_path)
+    path = tmp_path / "ROADMAP.md"
+    path.write_text(
+        "# Roadmap\n<!-- AXIOM-ROADMAP-UPDATE:START -->\n"
+        "### 01 · Test group\n- [R001 · Planned] Item\n"
+        "<!-- AXIOM-ROADMAP-UPDATE:END -->\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="declare exactly one"):
+        audit_roadmap(path)
+    path.write_text(
+        "# Roadmap\n<!-- AXIOM-ROADMAP-UPDATE:START -->\n"
+        "## Product roadmap — 0 scoped deliverables\n"
+        "<!-- AXIOM-ROADMAP-UPDATE:END -->\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="between 1 and 999"):
+        audit_roadmap(path)
 
 
 def test_audit_reports_missing_duplicate_and_unknown_statuses(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):

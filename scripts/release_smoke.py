@@ -32,7 +32,7 @@ VALID_STATUSES = {
 def roadmap_issues(markdown: str) -> list[str]:
     """Validate the self-declared roadmap scope and its contiguous IDs."""
     declaration = re.compile(
-        r"^##\\s+Product roadmap\\s+—\\s+(\\d+)\\s+scoped deliverables\\s*$",
+        r"^##\s+Product roadmap\s+—\s+(\d+)\s+scoped deliverables\s*$",
         re.MULTILINE,
     )
     start_marker = "<!-- AXIOM-ROADMAP-UPDATE:START -->"
