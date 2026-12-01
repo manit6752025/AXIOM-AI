@@ -923,6 +923,7 @@ def _install_macos_binary(version: str, installation: dict[str, Any]) -> dict[st
     asset_name = f"AXIOM-AI-{tag.removeprefix('v')}-macos-{architecture}.tar.gz"
     payload, digest = _release_asset_bytes(tag, asset_name, max_bytes=MAX_RELEASE_ASSET_BYTES)
     binary_payload: bytes | None = None
+    binary_digest_manifest: bytes | None = None
     total_bytes = 0
     seen: set[str] = set()
     try:
@@ -937,7 +938,7 @@ def _install_macos_binary(version: str, installation: dict[str, Any]) -> dict[st
                     or name.startswith("/")
                     or "\\" in name
                     or any(part in {"", ".", ".."} for part in name.split("/"))
-                    or name not in {"axiom", "README-macos.txt", "install-axiom.command"}
+                    or name not in {"axiom", "axiom.sha256", "README-macos.txt", "install-axiom.command"}
                     or name in seen
                     or not member.isfile()
                     or member.size < 0
@@ -957,12 +958,28 @@ def _install_macos_binary(version: str, installation: dict[str, Any]) -> dict[st
                         binary_payload = stream.read(MAX_RELEASE_ASSET_BYTES + 1)
                     if len(binary_payload) > MAX_RELEASE_ASSET_BYTES:
                         raise UpdateError("The macOS AXIOM executable exceeds its size limit.")
+                elif name == "axiom.sha256":
+                    stream = archive.extractfile(member)
+                    if stream is None:
+                        raise UpdateError("The macOS release archive contains an unreadable AXIOM checksum.")
+                    with stream:
+                        binary_digest_manifest = stream.read(4097)
+                    if len(binary_digest_manifest) > 4096:
+                        raise UpdateError("The macOS AXIOM checksum file exceeds its size limit.")
     except (tarfile.TarError, OSError, EOFError) as exc:
         if isinstance(exc, UpdateError):
             raise
         raise UpdateError(f"The verified macOS release archive could not be inspected: {exc}.") from None
-    if binary_payload is None:
-        raise UpdateError("The macOS release archive is missing its AXIOM executable.")
+    if binary_payload is None or binary_digest_manifest is None:
+        raise UpdateError("The macOS release archive is missing its AXIOM executable or checksum.")
+    try:
+        checksum_text = binary_digest_manifest.decode("ascii").strip()
+    except UnicodeDecodeError:
+        raise UpdateError("The macOS AXIOM checksum file is not ASCII.") from None
+    checksum_match = re.fullmatch(r"([a-fA-F0-9]{64})[ \\t]+\\*?axiom", checksum_text)
+    actual_digest = hashlib.sha256(binary_payload).hexdigest()
+    if checksum_match is None or not hmac.compare_digest(actual_digest, checksum_match.group(1).lower()):
+        raise UpdateError("The AXIOM executable inside the macOS archive failed its SHA-256 verification.")
     return _replace_single_binary(
         destination,
         binary_payload,
