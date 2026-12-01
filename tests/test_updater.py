@@ -309,6 +309,8 @@ def test_detect_installation_uses_nearby_installer_metadata(tmp_path, monkeypatc
     (root / updater.INSTALLER_MARKER).write_text(json.dumps(marker), encoding="utf-8")
     monkeypatch.setattr(updater.sys, "argv", [str(executable)])
     monkeypatch.setattr(updater.sys, "executable", str(executable))
+    monkeypatch.setattr(updater.sys, "prefix", str(root / "venv"))
+    monkeypatch.setattr(updater.sys, "base_prefix", str(tmp_path / "base"))
     monkeypatch.setattr(updater.sys, "platform", "linux")
 
     detected = updater.detect_installation()
@@ -354,6 +356,38 @@ def test_linux_bundle_extraction_accepts_directory_entries_and_rejects_traversal
 
     with pytest.raises(updater.UpdateError, match="unsafe or duplicate path"):
         updater._extract_linux_bundle(_linux_bundle(unsafe_member="../outside"), tmp_path / "unsafe")
+
+
+def test_linux_bundle_update_restores_previous_release_when_marker_write_fails(tmp_path, monkeypatch):
+    root = tmp_path / "install"
+    releases = root / "releases"
+    previous = releases / "v0.3.0-beta.8"
+    previous.mkdir(parents=True)
+    old_binary = previous / "AXIOM"
+    old_binary.write_bytes(b"previous")
+    old_binary.chmod(0o755)
+    (root / "current").symlink_to(previous, target_is_directory=True)
+    payload = _linux_bundle()
+    monkeypatch.setattr(
+        updater,
+        "_release_asset_bytes",
+        lambda *args, **kwargs: (payload, hashlib.sha256(payload).hexdigest()),
+    )
+    monkeypatch.setattr(
+        updater,
+        "_write_install_marker",
+        lambda *args, **kwargs: (_ for _ in ()).throw(updater.UpdateError("marker write failed")),
+    )
+
+    with pytest.raises(updater.UpdateError, match="marker write failed"):
+        updater._install_linux_bundle("0.4.0-beta.1", {
+            "channel": "linux_onedir",
+            "install_root": str(root),
+        })
+
+    assert (root / "current").resolve() == previous
+    assert (root / "current" / "AXIOM").read_bytes() == b"previous"
+    assert not (releases / "v0.4.0-beta.1").exists()
 
 
 def test_linux_bundle_update_verifies_and_atomically_switches_current_link(tmp_path, monkeypatch):
