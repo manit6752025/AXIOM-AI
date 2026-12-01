@@ -14,10 +14,10 @@ const evaluationReport = {
     file_size_bytes: 128,
     full_content_hashed: true,
   },
-  fields: { prediction: "prediction", reference: "reference", split: null, selected_split: null, slice: "cohort" },
+  fields: { prediction: "prediction", reference: "reference", split: null, selected_split: null, slice: "cohort", slice_minimum_samples: 2 },
   counts: {
-    lines_scanned: 2,
-    valid_samples: 2,
+    lines_scanned: 3,
+    valid_samples: 3,
     invalid_json_rows: 0,
     non_object_rows: 0,
     overlong_rows: 0,
@@ -32,6 +32,10 @@ const evaluationReport = {
     field: "cohort",
     max_groups: 20,
     selection_method: "lowest_sha256_category_ids",
+    minimum_group_samples: 2,
+    suppressed_groups: 1,
+    suppressed_group_rows: 1,
+    coverage: { total_valid_rows: 3, reported_group_rows: 2, suppressed_group_rows: 1, overflow_rows: 0, unavailable_rows: 0, reported_row_coverage: 2 / 3, classified_row_coverage: 1, source_scan_complete: true, scope: "complete_file" },
     groups: [{ id: "sha256:" + "c".repeat(64), samples: 2, metrics: {
       exact_match: 0.5,
       normalized_exact_match: 0.5,
@@ -108,6 +112,7 @@ test("evaluation form submits selected fields and displays persisted aggregate r
   await page.getByLabel("Prediction field").fill("prediction");
   await page.getByLabel("Reference field").fill("reference");
   await page.getByLabel("Evaluation slice field").fill("cohort");
+  await page.getByLabel("Minimum evaluation slice samples").fill("2");
   await page.getByLabel("Link to saved experiment").selectOption("11111111111111111111111111111111");
   await page.getByRole("button", { name: "Run offline evaluation" }).click();
 
@@ -118,12 +123,14 @@ test("evaluation form submits selected fields and displays persisted aggregate r
     reference_field: "reference",
     slice_field: "cohort",
     max_slices: 20,
+    min_slice_samples: 2,
     baseline: false,
     experiment_id: "11111111111111111111111111111111",
   });
-  await expect(page.getByText(/2 samples · exact 0.500/)).toBeVisible();
+  await expect(page.getByText(/3 samples · exact 0.500/)).toBeVisible();
   await expect(page.getByText("Precomputed outputs only", { exact: true })).toBeVisible();
   await expect(page.getByText(/Slice aggregates · sha256:cccccccccccc n=2 token F1=0.750/)).toBeVisible();
+  await expect(page.getByText(/1 small groups suppressed · 66.7% visible-row coverage/)).toBeVisible();
 
   const [download] = await Promise.all([
     page.waitForEvent("download"),
