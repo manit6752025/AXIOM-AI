@@ -198,6 +198,39 @@ def test_evaluator_suppresses_small_groups_and_reports_disclosure_coverage():
     assert "rare-private-label" not in encoded
 
 
+def test_slice_coverage_identifies_a_truncated_scan_scope():
+    rows = [
+        b'{"prediction":"yes","reference":"yes","cohort":"small"}\\n'
+        for _ in range(6)
+    ]
+    payload = b"".join(rows)
+    report = evaluate_jsonl_stream(
+        io.BytesIO(payload),
+        path="eval.jsonl",
+        file_name="eval.jsonl",
+        file_size_bytes=len(payload),
+        prediction_field="prediction",
+        reference_field="reference",
+        slice_field="cohort",
+        max_rows=3,
+    )
+
+    assert report["truncated"] is True
+    assert report["counts"]["valid_samples"] == 3
+    assert report["slices"]["suppressed_groups"] == 1
+    assert report["slices"]["coverage"] == {
+        "total_valid_rows": 3,
+        "reported_group_rows": 0,
+        "suppressed_group_rows": 3,
+        "overflow_rows": 0,
+        "unavailable_rows": 0,
+        "reported_row_coverage": 0,
+        "classified_row_coverage": 1,
+        "source_scan_complete": False,
+        "scope": "bounded_scan",
+    }
+
+
 def test_baseline_comparison_rejects_different_slice_disclosure_thresholds():
     from axiom.evaluation.jsonl import BaselineCorpusMismatchError, compare_to_baseline
     import pytest
