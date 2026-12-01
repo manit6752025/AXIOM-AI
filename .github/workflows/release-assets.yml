@@ -348,30 +348,49 @@ jobs:
           MARKER_BACKUP="$DEST/.axiom-install.json.previous.$(date +%s).$RANDOM.$RANDOM"
           install -m 755 "$HERE/axiom" "$STAGED"
           HAD_PREVIOUS=0
-          [[ -f "$DEST/axiom" ]] && HAD_PREVIOUS=1
           MARKER_BACKED_UP=0
           MARKER_PUBLISHED=0
-          if [[ "$HAD_PREVIOUS" == "1" ]]; then mv -- "$DEST/axiom" "$BACKUP"; fi
-          if ! mv -- "$STAGED" "$DEST/axiom"; then
-            [[ "$HAD_PREVIOUS" == "1" ]] && mv -- "$BACKUP" "$DEST/axiom"
-            exit 1
+          COMMITTED=0
+          rollback_install() {
+            status="$?"
+            if [[ "$COMMITTED" != "1" ]]; then
+              if [[ -f "$BACKUP" ]]; then
+                rm -f -- "$DEST/axiom"
+                mv -- "$BACKUP" "$DEST/axiom" || echo "Could not restore prior AXIOM binary; backup remains at $BACKUP" >&2
+              elif [[ "$HAD_PREVIOUS" != "1" ]]; then
+                rm -f -- "$DEST/axiom"
+              fi
+              if [[ "$MARKER_BACKED_UP" == "1" && -f "$MARKER_BACKUP" ]]; then
+                rm -f -- "$MARKER"
+                mv -- "$MARKER_BACKUP" "$MARKER" || echo "Could not restore prior AXIOM marker; backup remains at $MARKER_BACKUP" >&2
+              elif [[ "$MARKER_PUBLISHED" == "1" ]]; then
+                rm -f -- "$MARKER"
+              fi
+            fi
+            rm -f -- "$STAGED" "$MARKER_STAGE"
+            return "$status"
+          }
+          trap rollback_install EXIT
+          if [[ -f "$DEST/axiom" ]]; then
+            mv -- "$DEST/axiom" "$BACKUP"
+            HAD_PREVIOUS=1
           fi
+          mv -- "$STAGED" "$DEST/axiom"
           if ! "$DEST/axiom" --no-banner version >/dev/null; then
-            rm -f -- "$DEST/axiom"
-            [[ "$HAD_PREVIOUS" == "1" ]] && mv -- "$BACKUP" "$DEST/axiom"
+            echo "The installed AXIOM binary failed its version check." >&2
             exit 1
           fi
-          printf '{"schema_version":1,"channel":"macos_binary","release_tag":"%s","source_ref":"%s","release_channel":"%s"}\n' "$TAG" "$TAG" "$CHANNEL" >"$MARKER_STAGE"
+          printf '{"schema_version":1,"channel":"macos_binary","release_tag":"%s","source_ref":"%s","release_channel":"%s"}\\n' "$TAG" "$TAG" "$CHANNEL" >"$MARKER_STAGE"
           chmod 600 "$MARKER_STAGE"
-          if [[ -f "$MARKER" ]]; then mv -- "$MARKER" "$MARKER_BACKUP"; MARKER_BACKED_UP=1; fi
-          if ! mv -- "$MARKER_STAGE" "$MARKER"; then
-            rm -f -- "$DEST/axiom"
-            [[ "$HAD_PREVIOUS" == "1" ]] && mv -- "$BACKUP" "$DEST/axiom"
-            [[ "$MARKER_BACKED_UP" == "1" ]] && mv -- "$MARKER_BACKUP" "$MARKER"
-            exit 1
+          if [[ -f "$MARKER" ]]; then
+            mv -- "$MARKER" "$MARKER_BACKUP"
+            MARKER_BACKED_UP=1
           fi
+          mv -- "$MARKER_STAGE" "$MARKER"
           MARKER_PUBLISHED=1
+          COMMITTED=1
           rm -f -- "$BACKUP" "$MARKER_BACKUP"
+          trap - EXIT
           echo "Installed AXIOM CLI to $DEST/axiom"
           echo 'Ensure $HOME/.local/bin is included in your PATH.'
           read -r -p 'Press Enter to close...' _ || true
