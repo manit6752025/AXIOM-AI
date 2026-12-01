@@ -391,13 +391,6 @@ def _installer_marker_matches_root(root: Path, metadata: dict[str, Any]) -> bool
             executable = root / "axiom"
             info = executable.lstat()
             return stat.S_ISREG(info.st_mode) and bool(info.st_mode & 0o111)
-        if channel == "linux_appimage":
-            application_name = metadata.get("application_name")
-            if not isinstance(application_name, str):
-                return False
-            executable = root / application_name
-            info = executable.lstat()
-            return stat.S_ISREG(info.st_mode) and bool(info.st_mode & 0o111)
         if channel in {"python_venv_source", "source_checkout"}:
             venv = root / "venv"
             if venv.is_symlink() or not venv.is_dir():
@@ -438,7 +431,7 @@ def _detect_appimage_installation() -> dict[str, Any] | None:
 
     release_tag = metadata.get("release_tag") if metadata else None
     if release_tag is None:
-        for token in re.findall(r"v?\\d+\\.\\d+\\.\\d+(?:-[0-9A-Za-z.-]+)?", executable.name):
+        for token in re.findall(r"v?\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?", executable.name):
             if _INSTALL_TAG_RE.fullmatch(token):
                 release_tag = token
                 break
@@ -663,8 +656,13 @@ def _write_install_marker(
     tag: str,
     source_ref: str | None = None,
     release_channel: str | None = None,
+    marker_name: str = INSTALLER_MARKER,
+    application_name: str | None = None,
 ) -> None:
-    if channel not in {"linux_onedir", "windows_exe", "python_venv_source"} or not _INSTALL_TAG_RE.fullmatch(tag):
+    if channel not in {
+        "linux_onedir", "linux_appimage", "windows_exe", "windows_msi",
+        "linux_deb", "macos_binary", "python_venv_source",
+    } or not _INSTALL_TAG_RE.fullmatch(tag):
         raise UpdateError("Refusing to write invalid installer metadata.")
     if source_ref is not None and (
         not _SOURCE_REF_RE.fullmatch(source_ref) or ".." in source_ref.split("/")
@@ -672,7 +670,22 @@ def _write_install_marker(
         raise UpdateError("Refusing to write an unsafe source reference.")
     if release_channel is not None and release_channel not in {"beta", "stable"}:
         raise UpdateError("Refusing to write an invalid AXIOM release channel.")
-    marker = root / INSTALLER_MARKER
+    if (
+        not isinstance(marker_name, str)
+        or marker_name in {"", ".", ".."}
+        or Path(marker_name).name != marker_name
+        or not re.fullmatch(r"[A-Za-z0-9._-]{1,180}", marker_name)
+    ):
+        raise UpdateError("Refusing to write an unsafe installer marker name.")
+    if application_name is not None and (
+        not isinstance(application_name, str)
+        or not re.fullmatch(r"[A-Za-z0-9._-]{1,120}", application_name)
+        or application_name in {".", ".."}
+    ):
+        raise UpdateError("Refusing to write an unsafe application filename.")
+    if channel == "linux_appimage" and application_name is None:
+        raise UpdateError("AppImage installer metadata requires the application filename.")
+    marker = root / marker_name
     if marker.is_symlink():
         raise UpdateError("Refusing to replace a symbolic-link installer marker.")
     payload = {
@@ -682,6 +695,8 @@ def _write_install_marker(
         "source_ref": source_ref or tag,
         "release_channel": release_channel or ("beta" if "-" in tag else "stable"),
     }
+    if application_name is not None:
+        payload["application_name"] = application_name
     temporary = root / f".{INSTALLER_MARKER}.{uuid.uuid4().hex}.tmp"
     try:
         root.mkdir(parents=True, exist_ok=True)
@@ -699,6 +714,174 @@ def _write_install_marker(
             temporary.unlink(missing_ok=True)
         except OSError:
             pass
+
+
+def _replace_single_binary(
+    destination: Path,
+    payload: bytes,
+    *,
+    digest: str,
+    channel: str,
+    tag: str,
+    release_channel: str | None,
+    marker_name: str = INSTALLER_MARKER,
+    application_name: str | None = None,
+) -> dict[str, Any]:
+    """Atomically replace one standalone executable and roll back marker failures."""
+    try:
+        parent = destination.parent.resolve(strict=True)
+        destination_info = destination.lstat()
+        if (
+            destination.parent.is_symlink()
+            or not stat.S_ISREG(destination_info.st_mode)
+            or stat.S_ISLNK(destination_info.st_mode)
+            or not destination_info.st_mode & 0o111
+            or not os.access(parent, os.W_OK)
+        ):
+            raise UpdateError("The managed application binary is not a writable regular executable.")
+    except (OSError, RuntimeError):
+        raise UpdateError("The managed application binary or its parent directory could not be verified.") from None
+    mode = stat.S_IMODE(destination_info.st_mode) | stat.S_IXUSR
+    stage = parent / f".{destination.name}.new-{uuid.uuid4().hex}"
+    backup = parent / f".{destination.name}.previous-{uuid.uuid4().hex}"
+    activated = False
+    try:
+        flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
+        descriptor = os.open(stage, flags, 0o700)
+        with os.fdopen(descriptor, "wb") as stream:
+            stream.write(payload)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.chmod(stage, mode)
+        os.replace(destination, backup)
+        os.replace(stage, destination)
+        activated = True
+        _write_install_marker(
+            parent,
+            channel=channel,
+            tag=tag,
+            source_ref=tag,
+            release_channel=release_channel,
+            marker_name=marker_name,
+            application_name=application_name,
+        )
+    except (OSError, UpdateError) as exc:
+        try:
+            if activated and (destination.exists() or destination.is_symlink()):
+                destination.unlink()
+            if backup.exists() or backup.is_symlink():
+                os.replace(backup, destination)
+        except OSError:
+            raise UpdateError(
+                "The replacement binary was staged but rollback failed. Keep both files and inspect the installation directory."
+            ) from None
+        if isinstance(exc, UpdateError):
+            raise
+        raise UpdateError(f"Could not activate the verified {channel} application update: {exc}.") from None
+    finally:
+        for temporary in (stage, backup):
+            try:
+                temporary.unlink(missing_ok=True)
+            except OSError:
+                pass
+    return {
+        "installed_version": tag.removeprefix("v"),
+        "distribution": channel,
+        "verified_sha256": digest,
+        "user_data_preserved": True,
+        "restart_required": True,
+        "activation": "atomic_file_swap",
+    }
+
+
+def _install_appimage(version: str, installation: dict[str, Any]) -> dict[str, Any]:
+    tag = version if version.startswith("v") else f"v{version}"
+    root_value = installation.get("install_root")
+    executable_value = installation.get("executable_path")
+    if not isinstance(root_value, str) or not isinstance(executable_value, str):
+        raise UpdateError("The launched AppImage path could not be identified.")
+    root = Path(root_value)
+    destination = Path(executable_value)
+    if destination.parent.resolve(strict=False) != root.resolve(strict=False) or destination.name != installation.get("application_name"):
+        raise UpdateError("The detected AppImage path no longer matches its installation metadata.")
+    asset_name = f"AXIOM-{tag}-linux-x64.AppImage"
+    payload, digest = _release_asset_bytes(tag, asset_name, max_bytes=MAX_RELEASE_ASSET_BYTES)
+    return _replace_single_binary(
+        destination,
+        payload,
+        digest=digest,
+        channel="linux_appimage",
+        tag=tag,
+        release_channel=installation.get("release_channel"),
+        marker_name=str(installation.get("marker_path") and Path(installation["marker_path"]).name or f".{destination.name}.axiom-install.json"),
+        application_name=destination.name,
+    )
+
+
+def _install_macos_binary(version: str, installation: dict[str, Any]) -> dict[str, Any]:
+    if sys.platform != "darwin":
+        raise UpdateError("The macOS standalone updater can only run on macOS.")
+    tag = version if version.startswith("v") else f"v{version}"
+    root_value = installation.get("install_root")
+    if not isinstance(root_value, str) or not root_value:
+        raise UpdateError("Could not locate the managed macOS AXIOM installation directory.")
+    root = Path(root_value)
+    destination = root / "axiom"
+    machine = platform.machine().casefold()
+    architecture = "arm64" if machine in {"arm64", "aarch64"} else "x64" if machine in {"x86_64", "amd64"} else None
+    if architecture is None:
+        raise UpdateError(f"Unsupported macOS AXIOM architecture: {machine}.")
+    asset_name = f"AXIOM-AI-{tag.removeprefix('v')}-macos-{architecture}.tar.gz"
+    payload, digest = _release_asset_bytes(tag, asset_name, max_bytes=MAX_RELEASE_ASSET_BYTES)
+    binary_payload: bytes | None = None
+    total_bytes = 0
+    seen: set[str] = set()
+    try:
+        with tarfile.open(fileobj=io.BytesIO(payload), mode="r:gz") as archive:
+            members = archive.getmembers()
+            if len(members) > 32:
+                raise UpdateError("The macOS release archive contains too many entries.")
+            for member in members:
+                name = member.name
+                if (
+                    not name
+                    or name.startswith("/")
+                    or "\\" in name
+                    or any(part in {"", ".", ".."} for part in name.split("/"))
+                    or name not in {"axiom", "README-macos.txt", "install-axiom.command"}
+                    or name in seen
+                    or not member.isfile()
+                    or member.size < 0
+                ):
+                    raise UpdateError("The macOS release archive contains an unsafe or unexpected entry.")
+                seen.add(name)
+                total_bytes += member.size
+                if total_bytes > MAX_RELEASE_UNPACKED_BYTES:
+                    raise UpdateError("The macOS release archive exceeds its unpacked size limit.")
+                if name == "axiom":
+                    if not member.mode & 0o111:
+                        raise UpdateError("The macOS release archive contains a non-executable AXIOM binary.")
+                    stream = archive.extractfile(member)
+                    if stream is None:
+                        raise UpdateError("The macOS release archive contains an unreadable AXIOM binary.")
+                    with stream:
+                        binary_payload = stream.read(MAX_RELEASE_ASSET_BYTES + 1)
+                    if len(binary_payload) > MAX_RELEASE_ASSET_BYTES:
+                        raise UpdateError("The macOS AXIOM executable exceeds its size limit.")
+    except (tarfile.TarError, OSError, EOFError) as exc:
+        if isinstance(exc, UpdateError):
+            raise
+        raise UpdateError(f"The verified macOS release archive could not be inspected: {exc}.") from None
+    if binary_payload is None:
+        raise UpdateError("The macOS release archive is missing its AXIOM executable.")
+    return _replace_single_binary(
+        destination,
+        binary_payload,
+        digest=digest,
+        channel="macos_binary",
+        tag=tag,
+        release_channel=installation.get("release_channel"),
+    )
 
 
 def _extract_linux_bundle(payload: bytes, destination: Path) -> Path:
