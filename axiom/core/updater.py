@@ -748,6 +748,7 @@ def _replace_single_binary(
     stage = parent / f".{destination.name}.new-{uuid.uuid4().hex}"
     backup = parent / f".{destination.name}.previous-{uuid.uuid4().hex}"
     activated = False
+    preserve_backup = False
     try:
         flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
         descriptor = os.open(stage, flags, 0o700)
@@ -775,14 +776,17 @@ def _replace_single_binary(
             if backup.exists() or backup.is_symlink():
                 os.replace(backup, destination)
         except OSError:
+            preserve_backup = True
             raise UpdateError(
-                "The replacement binary was staged but rollback failed. Keep both files and inspect the installation directory."
+                "The replacement binary was staged but rollback failed. The previous executable backup was preserved; inspect the installation directory before retrying."
             ) from None
         if isinstance(exc, UpdateError):
             raise
         raise UpdateError(f"Could not activate the verified {channel} application update: {exc}.") from None
     finally:
         for temporary in (stage, backup):
+            if temporary == backup and preserve_backup:
+                continue
             try:
                 temporary.unlink(missing_ok=True)
             except OSError:
