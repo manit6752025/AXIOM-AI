@@ -1631,6 +1631,7 @@ export type WorkspaceEvaluationRun = {
       split: string | null;
       selected_split: string | null;
       slice?: string | null;
+      slice_minimum_samples?: number | null;
     };
     counts: {
       lines_scanned: number;
@@ -1649,6 +1650,18 @@ export type WorkspaceEvaluationRun = {
       field: string | null;
       max_groups: number;
       selection_method: "lowest_sha256_category_ids";
+      minimum_group_samples?: number | null;
+      suppressed_groups?: number;
+      suppressed_group_rows?: number;
+      coverage?: {
+        total_valid_rows: number;
+        reported_group_rows: number;
+        suppressed_group_rows: number;
+        overflow_rows: number;
+        unavailable_rows: number;
+        reported_row_coverage: number;
+        classified_row_coverage: number;
+      } | null;
       groups: Array<{
         id: string;
         samples: number;
@@ -1709,6 +1722,7 @@ export type EvaluationExperimentComparison = {
     split_field: string | null;
     selected_split: string | null;
     slice_field: string | null;
+    slice_minimum_samples: number | null;
     sample_count: number;
   };
   baseline: EvaluationExperimentSummary;
@@ -3026,6 +3040,7 @@ export const axiomApi = {
     split_value?: string;
     slice_field?: string;
     max_slices?: number;
+    min_slice_samples?: number;
     model_label?: string;
     experiment_id?: string;
     baseline?: boolean;

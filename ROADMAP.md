@@ -207,7 +207,7 @@ workflows.
 ### 11 · Evaluation science and dataset quality
 
 - [R142 · In progress; validation pending] Add privacy-aware evaluation slices across the shared JSONL evaluator, REST API, CLI, MCP preflight/save/prediction-job tools, typed Control Center client and Evaluation page. Slices retain at most 100 groups using row-order-independent SHA-256 ranking, accept only bounded string/integer/boolean categories, publish aggregate counts and metrics without category labels or examples, track unavailable/overflow rows, and bind baseline/repeated-experiment comparisons to matching slice configuration. Added unit, REST/API, MCP and Playwright coverage; full CI validation is pending.
-- [R143 · Planned] Add per-slice minimum sample thresholds, suppression of small groups, and explicit coverage reporting to prevent misleading sparse-slice comparisons.
+- [R143 · In progress; validation pending] Add per-slice minimum sample thresholds, suppression of small groups, and explicit coverage reporting to prevent misleading sparse-slice comparisons.
 - [R144 · Planned] Add deterministic bootstrap confidence intervals for aggregate and slice metrics, with reproducible seeds and clearly stated resampling assumptions.
 - [R145 · Planned] Add ranking evaluation for retrieval and reranking outputs, including Recall@k, MRR, MAP, and nDCG with validated relevance grades.
 - [R146 · Planned] Add probability calibration evaluation for classification outputs, including Brier score, log loss, and expected calibration error with strict probability validation.
