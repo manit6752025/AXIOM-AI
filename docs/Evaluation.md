@@ -20,6 +20,32 @@ entire stable file was read. Raw prediction and reference strings are neither
 returned nor persisted. A scan limit may produce partial metrics; reports label
 the scan as partial and carry the truncation causes.
 
+## Aggregate-only evaluation slices
+
+An evaluation can optionally group aggregate metrics by one categorical JSONL
+field. Use the CLI with `--slice-field cohort --max-slices 20`, or send
+`slice_field` and `max_slices` to `POST /api/evaluation/runs`. The maximum
+is bounded to 100 distinct groups (default 20). Supported category values are
+strings up to 256 characters, integers, and booleans; null, arrays, objects,
+floating-point values, and oversized strings are counted in
+`slice_unavailable_rows` and do not enter a slice. These rows still contribute
+to the overall metrics when their prediction and reference values are valid.
+
+Reports contain only aggregate sample counts and exact-match/token metrics for
+each group. The category value itself is not returned or persisted; the group
+identifier is a SHA-256 digest over a type-tagged canonical value. To keep
+memory bounded and avoid favouring early rows, AXIOM retains the groups with
+the lowest opaque SHA-256 identifiers, independently of dataset row order.
+Groups beyond the configured cap contribute to `slice_overflow_rows` and are
+not included in the slice table. The report records the selection method and
+the number of groups retained.
+
+**A hash is pseudonymization, not encryption.** Predictable or low-cardinality
+categories can be recovered by guessing candidate values and comparing hashes.
+Do not treat these identifiers as a safe way to disclose sensitive categories;
+use non-sensitive category values or avoid slicing those fields. The report
+never includes example rows or category labels.
+
 ## Baselines and regression gates
 
 Create an immutable baseline report, then select it for a later run. Comparisons
@@ -84,7 +110,7 @@ alter experiment snapshots.
 ```bash
 axiom evaluation run ./data/eval.jsonl \
   --prediction-field prediction --reference-field reference --split-field split \
-  --split-value test --baseline --json
+  --split-value test --slice-field cohort --max-slices 20 --baseline --json
 axiom evaluation list --json
 axiom evaluation show <run-id>
 axiom evaluation delete <run-id>
