@@ -15,6 +15,8 @@ from axiom.evaluation.jsonl import (
     DEFAULT_MAX_BYTES,
     DEFAULT_MAX_LINE_BYTES,
     DEFAULT_MAX_ROWS,
+    DEFAULT_MIN_EVALUATION_SLICE_SAMPLES,
+    MAX_EVALUATION_SLICE_MIN_SAMPLES,
     evaluate_jsonl_stream,
 )
 from axiom.evaluation.service import (
@@ -45,6 +47,7 @@ class EvaluationRunInput(BaseModel):
     split_value: str | None = Field(default=None, max_length=160)
     slice_field: str | None = Field(default=None, max_length=160)
     max_slices: int = Field(default=20, ge=1, le=100)
+    min_slice_samples: int = Field(default=DEFAULT_MIN_EVALUATION_SLICE_SAMPLES, ge=1, le=MAX_EVALUATION_SLICE_MIN_SAMPLES)
     name: str | None = Field(default=None, min_length=1, max_length=120)
     model_label: str | None = Field(default=None, max_length=256)
     experiment_id: str | None = Field(default=None, min_length=32, max_length=32, pattern=r"^[0-9a-f]{32}$")
@@ -85,6 +88,7 @@ def create_evaluation_run(request: EvaluationRunInput) -> dict[str, Any]:
                 split_value=request.split_value,
                 slice_field=request.slice_field,
                 max_slices=request.max_slices,
+                min_slice_samples=request.min_slice_samples,
                 max_bytes=request.max_bytes,
                 max_rows=request.max_rows,
                 max_line_bytes=request.max_line_bytes,
