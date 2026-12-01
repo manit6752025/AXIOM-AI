@@ -1648,6 +1648,7 @@ export type WorkspaceEvaluationRun = {
       enabled: boolean;
       field: string | null;
       max_groups: number;
+      selection_method: "lowest_sha256_category_ids";
       groups: Array<{
         id: string;
         samples: number;
