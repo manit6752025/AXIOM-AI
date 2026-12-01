@@ -323,6 +323,30 @@ def test_detect_installation_uses_nearby_installer_metadata(tmp_path, monkeypatc
     assert "marker_path" not in public
 
 
+def test_detect_installation_ignores_parent_marker_without_matching_install_layout(tmp_path, monkeypatch):
+    executable = tmp_path / "bin" / "python"
+    executable.parent.mkdir()
+    executable.write_text("", encoding="utf-8")
+    marker = {
+        "schema_version": 1,
+        "channel": "linux_onedir",
+        "release_tag": "v0.3.0-beta.8",
+        "source_ref": "v0.3.0-beta.8",
+    }
+    (tmp_path / updater.INSTALLER_MARKER).write_text(json.dumps(marker), encoding="utf-8")
+    system_prefix = tmp_path / "system"
+    system_prefix.mkdir()
+    monkeypatch.setattr(updater.sys, "argv", [str(executable)])
+    monkeypatch.setattr(updater.sys, "executable", str(executable))
+    monkeypatch.setattr(updater.sys, "prefix", str(system_prefix))
+    monkeypatch.setattr(updater.sys, "base_prefix", str(system_prefix))
+    monkeypatch.setattr(updater.sys, "platform", "linux")
+
+    detected = updater.detect_installation()
+    assert detected["channel"] == "python_environment"
+    assert detected["detection"] == "active_python_interpreter"
+
+
 def test_detect_installation_ignores_symlinked_metadata_marker(tmp_path, monkeypatch):
     root = tmp_path / "axiom"
     root.mkdir()
@@ -356,6 +380,26 @@ def test_linux_bundle_extraction_accepts_directory_entries_and_rejects_traversal
 
     with pytest.raises(updater.UpdateError, match="unsafe or duplicate path"):
         updater._extract_linux_bundle(_linux_bundle(unsafe_member="../outside"), tmp_path / "unsafe")
+
+
+def test_linux_bundle_update_rejects_current_symlink_outside_release_root(tmp_path, monkeypatch):
+    root = tmp_path / "install"
+    releases = root / "releases"
+    releases.mkdir(parents=True)
+    outside = tmp_path / "outside" / "v0.3.0-beta.8"
+    outside.mkdir(parents=True)
+    (root / "current").symlink_to(outside, target_is_directory=True)
+
+    monkeypatch.setattr(
+        updater,
+        "_release_asset_bytes",
+        lambda *args, **kwargs: pytest.fail("unsafe current symlink must be rejected before download"),
+    )
+    with pytest.raises(updater.UpdateError, match="inside releases"):
+        updater._install_linux_bundle("0.4.0-beta.1", {
+            "channel": "linux_onedir",
+            "install_root": str(root),
+        })
 
 
 def test_linux_bundle_update_restores_previous_release_when_marker_write_fails(tmp_path, monkeypatch):
