@@ -359,7 +359,7 @@ def test_linux_bundle_extraction_accepts_directory_entries_and_rejects_traversal
 def test_linux_bundle_update_verifies_and_atomically_switches_current_link(tmp_path, monkeypatch):
     root = tmp_path / "install"
     releases = root / "releases"
-    previous = releases / "v0.3.0-beta.8" / "AXIOM"
+    previous = releases / "v0.3.0-beta.8"
     previous.mkdir(parents=True)
     old_binary = previous / "AXIOM"
     old_binary.write_bytes(b"old")
@@ -378,7 +378,7 @@ def test_linux_bundle_update_verifies_and_atomically_switches_current_link(tmp_p
     new_release = releases / "v0.4.0-beta.1"
     assert result["verified_sha256"] == digest
     assert result["activation"] == "atomic_symlink_swap"
-    assert (root / "current").resolve() == new_release / "AXIOM"
+    assert (root / "current").resolve() == new_release
     assert ((root / "current") / "AXIOM").read_bytes() == b"AXIOM!"
     assert old_binary.read_bytes() == b"old"
     metadata = json.loads((root / updater.INSTALLER_MARKER).read_text(encoding="utf-8"))
