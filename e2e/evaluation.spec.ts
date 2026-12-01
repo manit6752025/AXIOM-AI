@@ -166,7 +166,7 @@ test("evaluation compares repeated experiment results and reports sample-size li
       comparison_type: "axiom-repeated-offline-evaluation",
       metric: "exact_match",
       corpus: { comparison_corpus_sha256: "a".repeat(64), reference_field: "reference",
-        split_field: null, selected_split: null, sample_count: 3 },
+        split_field: null, selected_split: null, slice_field: null, sample_count: 3 },
       baseline: { experiment_id: experiments[0].id, experiment_name: experiments[0].name,
         plan_fingerprint: "b".repeat(64), replicate_count: 2, excluded_incomplete_count: 0,
         mean: 0.9, sample_standard_deviation: 0.05, minimum: 0.85, maximum: 0.95, run_ids: ["b1", "b2"] },

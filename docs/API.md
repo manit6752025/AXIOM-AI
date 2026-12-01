@@ -205,6 +205,24 @@ The fingerprint intentionally excludes display names, notes, tags, record IDs, a
 
 `GET /api/engine/serving-profiles` lists bounded workspace-local model configurations. `POST /api/engine/serving-profiles` creates or updates a profile by name after trusted local model path and checkpoint-context validation. Profiles set device, memory mode, precision, context, maximum prompt/output size, request timeout, one active request, and zero queued requests. `POST /api/engine/serving-profiles/{profile_id}/readiness` checks native dependencies, selected-device availability, checkpoint context and optional adapter compatibility without loading weights. `POST /api/engine/serving-profiles/{profile_id}/generate` performs local inference under that profile's caps and cooperative timeout/disconnect cancellation. A concurrent request receives 429; a profile that fails readiness receives 409. `DELETE /api/engine/serving-profiles/{profile_id}` deletes profile metadata only, never model or adapter files. The readiness route does not start a separate HTTP listener. See [Local Serving Profiles](Local-Serving-Profiles.md) for the full request and lifecycle contract.
 
+## Aggregate-only evaluation slices (R142)
+
+`POST /api/evaluation/runs` accepts two optional fields:
+`slice_field` selects a categorical JSONL field, and `max_slices` bounds
+the number of groups retained (default 20, allowed range 1–100). Supported
+values are strings up to 256 characters, integers, and booleans. Reports return
+aggregate counts and metrics for each selected group, but never return or store
+the original category values. Group identifiers are type-tagged SHA-256
+digests; the lowest digest identifiers are retained so group selection is
+deterministic and independent of JSONL row order. Rows with absent or
+unsupported categories are still included in overall metrics and counted in
+`slice_unavailable_rows`; categories beyond the cap are counted in
+`slice_overflow_rows`.
+
+These digests are pseudonymous, not encrypted. Predictable categories can be
+recovered by guessing candidate values and comparing hashes. Do not use this
+as a control for sharing sensitive category labels.
+
 ## Repeated offline evaluation by saved experiment (R131)
 
 `POST /api/evaluation/runs` accepts an optional `experiment_id` containing the

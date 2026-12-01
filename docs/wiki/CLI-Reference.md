@@ -92,7 +92,7 @@ control. The API remains bounded by its route schemas and permission policy.
 | Datasets and data quality | `dataset` | `/api/workspace/datasets`, `/api/workspace/dataset-cleaning-preview`, `/api/workspace/dataset-quality` | Datasets |
 | Workspace knowledge and retrieval | `knowledge base`, `knowledge ingest`, `knowledge search` | `/api/workspace/knowledge-bases` and document/search routes | Runtime |
 | Training plans and saved workflows | `train`, `workflow`, `experiment` | `/api/fine-tuning/jobs`, `/api/workflows`, `/api/workspace/experiments` | Training, Evaluation |
-| Offline evaluation | `evaluation`, `experiment` | `/api/evaluation/runs`, `/api/workspace/experiments` | Evaluation |
+| Offline evaluation | `evaluation`, `experiment`; `axiom evaluation run --slice-field cohort --max-slices 20` for aggregate-only category analysis | `/api/evaluation/runs`, `/api/workspace/experiments` | Evaluation |
 | Local inference and engine | `infer`, `engine`, `system`, `headroom` | `/api/inference/generate`, `/api/inference/generate/structured`, `/api/inference/status`, `/api/engine/status`, `/api/engine/telemetry` | Runtime |
 | LLM providers and optimization | `llm`, `ai`, `optimize`, `supercompress` | `/api/llm/providers`, `/api/llm/models`, `/api/llm/chat`, `/api/optimizer/plan` | Runtime, Model Studio |
 | Agents, permissions, and connectors | `agent-profile`, `mcp`, `security`, `integration`, `tools`, `session`, `mobile-bridge` | `/api/agent-profiles`, `/api/security/audit`, `/api/security/tool-permissions`, `/api/diagnostics/runtime-connectors` | Agent Profiles, Settings, API Playground |
