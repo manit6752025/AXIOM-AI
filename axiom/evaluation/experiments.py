@@ -220,6 +220,7 @@ def _collect_replicates(
                 "split": fields.get("split"),
                 "selected_split": fields.get("selected_split"),
                 "slice": fields.get("slice"),
+                "slice_minimum_samples": fields.get("slice_minimum_samples"),
             },
             "sample_count": sample_count,
         })
@@ -258,11 +259,12 @@ def compare_experiment_evaluations(
         item["fields"]["split"],
         item["fields"]["selected_split"],
         item["fields"]["slice"],
+        item["fields"]["slice_minimum_samples"],
         item["sample_count"],
     ) for item in combined}
     if len(digests) != 1 or len(fields) != 1:
         raise EvaluationComparisonError(
-            "Linked evaluation replicates must use the same complete comparison corpus, reference field, split, slice field, and sample count."
+            "Linked evaluation replicates must use the same complete comparison corpus, reference field, split, slice field, slice disclosure threshold, and sample count."
         )
 
     baseline_scores = [item["score"] for item in baseline_runs]
@@ -305,7 +307,8 @@ def compare_experiment_evaluations(
             "split_field": next(iter(fields))[1],
             "selected_split": next(iter(fields))[2],
             "slice_field": next(iter(fields))[3],
-            "sample_count": next(iter(fields))[4],
+            "slice_minimum_samples": next(iter(fields))[4],
+            "sample_count": next(iter(fields))[5],
         },
         "baseline": baseline_summary,
         "candidate": candidate_summary,
