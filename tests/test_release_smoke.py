@@ -151,7 +151,7 @@ def test_software_update_contract_covers_installation_detection_and_confirmation
     bash = 'write_install_marker linux_onedir python_venv_source source_checkout release_channel prerelease SOURCE_REF="${SOURCE_REF_OVERRIDE:-$TAG}"'
     windows = 'ValidateSet("beta", "stable") channel = "windows_exe" release_channel = $Channel'
     linux_release = 'write_install_marker "linux_onedir" write_install_marker "linux_singlefile" channel":"linux_deb" DEBIAN/postinst'
-    release_workflow = 'channel":"macos_binary" axiom.sha256 channel = "windows_msi" release_channel = $Channel AXIOMInstallMetadata'
+    release_workflow = 'channel":"macos_binary" axiom.sha256 channel = "windows_msi" release_channel = $releaseChannel AXIOMInstallMetadata'
     e2e = """
     Software Updates detects the install source
     Install v0.4.0-beta.1
