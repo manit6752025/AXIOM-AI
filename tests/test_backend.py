@@ -41,6 +41,52 @@ def _call_tool(name: str, arguments: dict) -> tuple[dict, object]:
     return json.loads(result.content[0].text), result
 
 
+
+def test_mcp_evaluation_tools_expose_privacy_safe_slices(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.chdir(tmp_path)
+    data_dir = tmp_path / "data"
+    data_dir.mkdir()
+    (data_dir / "sliced.jsonl").write_text(
+        '{"prediction":"same","reference":"same","cohort":"cohort-alpha"}\n'
+        '{"prediction":"wrong","reference":"right","cohort":"cohort-alpha"}\n'
+        '{"prediction":"ok","reference":"ok","cohort":"cohort-beta"}\n',
+        encoding="utf-8",
+    )
+    permission_store = ToolPermissionStore(tmp_path / "mcp-permissions")
+    permission_store.save_profile("default", list(TOOL_DESCRIPTIONS))
+    monkeypatch.setattr(mcp_module, "ToolPermissionStore", lambda: permission_store)
+
+    arguments = {
+        "path": "sliced.jsonl",
+        "prediction_field": "prediction",
+        "reference_field": "reference",
+        "slice_field": "cohort",
+        "max_slices": 2,
+    }
+    preflight, _ = _call_tool("axiom_evaluation_preflight", arguments)
+    assert preflight["assessment"] == "complete_scan"
+    assert preflight["fields"]["slice"] == "cohort"
+    assert preflight["slices"]["enabled"] is True
+    assert len(preflight["slices"]["groups"]) == 2
+    assert preflight["scope"]["evaluation_saved"] is False
+    assert "cohort-alpha" not in json.dumps(preflight)
+
+    saved, _ = _call_tool("axiom_evaluation_run", arguments)
+    report = saved["run"]["report"]
+    assert report["fields"]["slice"] == "cohort"
+    assert report["slices"]["enabled"] is True
+    assert report["slices"]["max_groups"] == 2
+    assert len(report["slices"]["groups"]) == 2
+    assert "cohort-alpha" not in json.dumps(saved)
+    assert "cohort-beta" not in json.dumps(saved)
+
+    invalid = asyncio.run(mcp.call_tool("axiom_evaluation_run", {
+        **arguments,
+        "max_slices": 101,
+    }))
+    assert invalid.is_error
+
+
 def test_mcp_schema_and_all_handlers(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     tools = asyncio.run(mcp.list_tools())
     tool_names = {tool.name for tool in tools}
