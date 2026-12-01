@@ -314,6 +314,7 @@ jobs:
           mkdir -p "$STAGE" "$OUT"
           cp "$RUNNER_TEMP/pyinstaller-dist/axiom" "$STAGE/axiom"
           chmod 755 "$STAGE/axiom"
+          (cd "$STAGE" && shasum -a 256 axiom > axiom.sha256)
           RELEASE_CHANNEL="stable"
           [[ "$RELEASE_TAG" == *-* ]] && RELEASE_CHANNEL="beta"
           cat > "$STAGE/README-macos.txt" <<'README'
@@ -336,13 +337,41 @@ jobs:
           DEST="$HOME/.local/bin"
           TAG="@AXIOM_RELEASE_TAG@"
           CHANNEL="@AXIOM_RELEASE_CHANNEL@"
+          EXPECTED="$(awk '$2 == "axiom" { print $1; exit }' "$HERE/axiom.sha256")"
+          ACTUAL="$(shasum -a 256 "$HERE/axiom" | awk '{ print $1 }')"
+          [[ "$EXPECTED" =~ ^[[:xdigit:]]{64}$ && "$EXPECTED" == "$ACTUAL" ]] || { echo "AXIOM binary checksum verification failed." >&2; exit 1; }
           mkdir -p "$DEST"
-          install -m 755 "$HERE/axiom" "$DEST/axiom"
+          STAGED="$DEST/.axiom.new.$"
+          BACKUP="$DEST/.axiom.previous.$"
           MARKER="$DEST/.axiom-install.json"
-          TEMPORARY="$(mktemp "$DEST/.axiom-install.json.tmp.XXXXXX")"
-          printf '{"schema_version":1,"channel":"macos_binary","release_tag":"%s","source_ref":"%s","release_channel":"%s"}\n' "$TAG" "$TAG" "$CHANNEL" >"$TEMPORARY"
-          chmod 600 "$TEMPORARY"
-          mv -f -- "$TEMPORARY" "$MARKER"
+          MARKER_STAGE="$DEST/.axiom-install.json.new.$"
+          MARKER_BACKUP="$DEST/.axiom-install.json.previous.$"
+          install -m 755 "$HERE/axiom" "$STAGED"
+          HAD_PREVIOUS=0
+          [[ -f "$DEST/axiom" ]] && HAD_PREVIOUS=1
+          MARKER_BACKED_UP=0
+          MARKER_PUBLISHED=0
+          if [[ "$HAD_PREVIOUS" == "1" ]]; then mv -- "$DEST/axiom" "$BACKUP"; fi
+          if ! mv -- "$STAGED" "$DEST/axiom"; then
+            [[ "$HAD_PREVIOUS" == "1" ]] && mv -- "$BACKUP" "$DEST/axiom"
+            exit 1
+          fi
+          if ! "$DEST/axiom" --no-banner version >/dev/null; then
+            rm -f -- "$DEST/axiom"
+            [[ "$HAD_PREVIOUS" == "1" ]] && mv -- "$BACKUP" "$DEST/axiom"
+            exit 1
+          fi
+          printf '{"schema_version":1,"channel":"macos_binary","release_tag":"%s","source_ref":"%s","release_channel":"%s"}\n' "$TAG" "$TAG" "$CHANNEL" >"$MARKER_STAGE"
+          chmod 600 "$MARKER_STAGE"
+          if [[ -f "$MARKER" ]]; then mv -- "$MARKER" "$MARKER_BACKUP"; MARKER_BACKED_UP=1; fi
+          if ! mv -- "$MARKER_STAGE" "$MARKER"; then
+            rm -f -- "$DEST/axiom"
+            [[ "$HAD_PREVIOUS" == "1" ]] && mv -- "$BACKUP" "$DEST/axiom"
+            [[ "$MARKER_BACKED_UP" == "1" ]] && mv -- "$MARKER_BACKUP" "$MARKER"
+            exit 1
+          fi
+          MARKER_PUBLISHED=1
+          rm -f -- "$BACKUP" "$MARKER_BACKUP"
           echo "Installed AXIOM CLI to $DEST/axiom"
           echo 'Ensure $HOME/.local/bin is included in your PATH.'
           read -r -p 'Press Enter to close...' _ || true
@@ -353,7 +382,7 @@ jobs:
           DMG="$OUT/AXIOM-AI-${VERSION}-macos-${PACKAGE_ARCH}.dmg"
           TAR="$OUT/AXIOM-AI-${VERSION}-macos-${PACKAGE_ARCH}.tar.gz"
           SUM="$OUT/SHA256SUMS-macos-${PACKAGE_ARCH}.txt"
-          tar -czf "$TAR" -C "$STAGE" axiom README-macos.txt install-axiom.command
+          tar -czf "$TAR" -C "$STAGE" axiom axiom.sha256 README-macos.txt install-axiom.command
           hdiutil create -quiet -volname "AXIOM AI ${VERSION} ${PACKAGE_ARCH}" \
             -srcfolder "$STAGE" -ov -format UDZO "$DMG"
           (cd "$OUT" && shasum -a 256 "$(basename "$DMG")" "$(basename "$TAR")" > "$(basename "$SUM")")
