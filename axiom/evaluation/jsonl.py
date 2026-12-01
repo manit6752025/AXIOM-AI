@@ -911,6 +911,7 @@ def compare_to_baseline(
         baseline_fields.get("reference") != current_fields.get("reference")
         or baseline_fields.get("split") != current_fields.get("split")
         or baseline_fields.get("selected_split") != current_fields.get("selected_split")
+        or baseline_fields.get("slice") != current_fields.get("slice")
     ):
         raise BaselineCorpusMismatchError("evaluation_configuration_mismatch")
     baseline_comparison_digest = baseline_manifest.get("comparison_corpus_sha256")
