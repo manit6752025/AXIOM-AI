@@ -652,8 +652,6 @@ def _install_linux_bundle(version: str, installation: dict[str, Any]) -> dict[st
     new_release = releases / tag
     if new_release.exists() or new_release.is_symlink():
         raise UpdateError(f"AXIOM release directory already exists: {tag}. Remove it manually before retrying.")
-    asset_name = f"AXIOM-{tag}-linux-x64.tar.gz"
-    payload, digest = _release_asset_bytes(tag, asset_name, max_bytes=MAX_RELEASE_ASSET_BYTES)
     current = root / "current"
     previous_target: str | None = None
     if current.is_symlink():
@@ -662,10 +660,14 @@ def _install_linux_bundle(version: str, installation: dict[str, Any]) -> dict[st
             if not resolved_current.is_dir() or resolved_current.parent != releases.resolve(strict=True):
                 raise UpdateError("The managed AXIOM current symlink must target a version directory inside releases.")
             previous_target = os.readlink(current)
+        except UpdateError:
+            raise
         except (OSError, RuntimeError):
             raise UpdateError("The managed AXIOM current symlink does not resolve to a valid release directory.") from None
     elif current.exists():
         raise UpdateError("The managed AXIOM current path is not a symbolic link; refusing to replace it.")
+    asset_name = f"AXIOM-{tag}-linux-x64.tar.gz"
+    payload, digest = _release_asset_bytes(tag, asset_name, max_bytes=MAX_RELEASE_ASSET_BYTES)
     staging_root = Path(tempfile.mkdtemp(prefix=".axiom-update-", dir=root))
     activated = False
     try:
