@@ -2807,14 +2807,14 @@ export const axiomApi = {
 
   roadmapAudit: () => requestJson<RoadmapAudit>("/api/diagnostics/roadmap"),
 
-  softwareUpdateStatus: (channel: "beta" | "stable" = "beta") =>
-    requestJson<SoftwareUpdateStatus>(`/api/diagnostics/update?channel=${channel}`),
+  softwareUpdateStatus: (channel?: "beta" | "stable") =>
+    requestJson<SoftwareUpdateStatus>(channel ? `/api/diagnostics/update?channel=${channel}` : "/api/diagnostics/update"),
 
-  applySoftwareUpdate: (channel: "beta" | "stable" = "beta") =>
+  applySoftwareUpdate: (channel?: "beta" | "stable") =>
     requestJson<SoftwareUpdateResult>("/api/diagnostics/update", {
       method: "POST",
       body: JSON.stringify({ channel, confirm: true }),
-    }),
+    }, 10 * 60_000),
 
   exportWorkspaceMetadata: async (): Promise<Blob> => {
     const requestId = globalThis.crypto?.randomUUID?.()

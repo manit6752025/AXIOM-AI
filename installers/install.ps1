@@ -137,6 +137,7 @@ try {
         channel = "windows_exe"
         release_tag = $Tag
         source_ref = $Tag
+        release_channel = $Channel
     } | ConvertTo-Json -Compress
     [IO.File]::WriteAllText($MarkerPath, $InstallMetadata + [Environment]::NewLine, [Text.UTF8Encoding]::new($false))
 

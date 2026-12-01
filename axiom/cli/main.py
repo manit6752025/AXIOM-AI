@@ -365,7 +365,7 @@ def version():
 @app.command("update")
 def update_axiom(
     ctx: typer.Context,
-    channel: str = typer.Option("beta", "--channel", help="Release channel: beta (includes prereleases) or stable."),
+    channel: str | None = typer.Option(None, "--channel", help="Release channel: defaults to the channel recorded by the installer; otherwise beta."),
     check_only: bool = typer.Option(False, "--check", help="Check the matching install channel without installing."),
     automatic: bool = typer.Option(False, "--auto", "--yes", "-y", help="Install the verified update without prompting."),
 ) -> None:
