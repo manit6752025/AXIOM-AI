@@ -731,3 +731,190 @@ def test_update_cli_refuses_automatic_source_checkout_mutation(monkeypatch):
     assert "local modifications" in result.output
 
 
+
+
+def _macos_release_archive(binary: bytes) -> bytes:
+    stream = io.BytesIO()
+    checksum = hashlib.sha256(binary).hexdigest().encode("ascii") + b"  axiom\n"
+    with tarfile.open(fileobj=stream, mode="w:gz") as archive:
+        for name, payload, mode in (
+            ("axiom", binary, 0o755),
+            ("axiom.sha256", checksum, 0o644),
+            ("README-macos.txt", b"AXIOM macOS release\n", 0o644),
+            ("install-axiom.command", b"#!/bin/bash\n", 0o755),
+        ):
+            info = tarfile.TarInfo(name)
+            info.mode = mode
+            info.size = len(payload)
+            archive.addfile(info, io.BytesIO(payload))
+    return stream.getvalue()
+
+
+def test_appimage_detection_uses_the_launched_image_and_private_marker(tmp_path, monkeypatch):
+    root = tmp_path / "portable"
+    root.mkdir()
+    image = root / "AXIOM-v0.3.0-beta.8-linux-x64.AppImage"
+    image.write_bytes(b"appimage")
+    image.chmod(0o755)
+    marker = root / f".{image.name}.axiom-install.json"
+    marker.write_text(json.dumps({
+        "schema_version": 1,
+        "channel": "linux_appimage",
+        "release_tag": "v0.3.0-beta.8",
+        "source_ref": "v0.3.0-beta.8",
+        "release_channel": "beta",
+        "application_name": image.name,
+    }), encoding="utf-8")
+    monkeypatch.setenv("APPIMAGE", str(image))
+
+    detected = updater.detect_installation()
+
+    assert detected["channel"] == "linux_appimage"
+    assert detected["application_name"] == image.name
+    assert detected["release_tag"] == "v0.3.0-beta.8"
+    assert detected["update_supported"] is True
+    assert "install_root" not in updater.public_installation_info(detected)
+
+
+def test_appimage_update_replaces_only_launched_file_and_records_channel(tmp_path, monkeypatch):
+    root = tmp_path / "portable"
+    root.mkdir()
+    image = root / "AXIOM-v0.3.0-beta.8-linux-x64.AppImage"
+    image.write_bytes(b"old-appimage")
+    image.chmod(0o755)
+    payload = b"new-verified-appimage"
+    digest = hashlib.sha256(payload).hexdigest()
+    monkeypatch.setattr(updater, "_release_asset_bytes", lambda *args, **kwargs: (payload, digest))
+    installation = {
+        "channel": "linux_appimage",
+        "install_root": str(root),
+        "executable_path": str(image),
+        "application_name": image.name,
+        "marker_path": str(root / f".{image.name}.axiom-install.json"),
+        "release_channel": "beta",
+    }
+
+    result = updater._install_appimage("0.4.0-beta.1", installation)
+
+    assert result["distribution"] == "linux_appimage"
+    assert result["verified_sha256"] == digest
+    assert image.read_bytes() == payload
+    marker = json.loads((root / f".{image.name}.axiom-install.json").read_text(encoding="utf-8"))
+    assert marker["release_tag"] == "v0.4.0-beta.1"
+    assert marker["application_name"] == image.name
+
+
+def test_linux_singlefile_update_switches_release_directory_atomically(tmp_path, monkeypatch):
+    root = tmp_path / "install"
+    releases = root / "releases"
+    previous = releases / "v0.3.0-beta.8"
+    previous.mkdir(parents=True)
+    old_binary = previous / "axiom"
+    old_binary.write_bytes(b"old-elf")
+    old_binary.chmod(0o755)
+    (root / "current").symlink_to(previous, target_is_directory=True)
+    payload = b"new-elf-binary"
+    digest = hashlib.sha256(payload).hexdigest()
+    monkeypatch.setattr(updater, "_release_asset_bytes", lambda *args, **kwargs: (payload, digest))
+
+    result = updater._install_linux_singlefile("0.4.0-beta.1", {
+        "channel": "linux_singlefile",
+        "install_root": str(root),
+        "release_channel": "beta",
+    })
+
+    active = releases / "v0.4.0-beta.1"
+    assert result["distribution"] == "linux_singlefile"
+    assert result["activation"] == "atomic_symlink_swap"
+    assert (root / "current").resolve() == active
+    assert ((root / "current") / "axiom").read_bytes() == payload
+    assert old_binary.read_bytes() == b"old-elf"
+    marker = json.loads((root / updater.INSTALLER_MARKER).read_text(encoding="utf-8"))
+    assert marker["channel"] == "linux_singlefile"
+
+
+def test_macos_binary_update_verifies_tar_and_embedded_executable_digest(tmp_path, monkeypatch):
+    root = tmp_path / "macos"
+    root.mkdir()
+    executable = root / "axiom"
+    executable.write_bytes(b"old-macos-binary")
+    executable.chmod(0o755)
+    binary = b"new-macos-binary"
+    archive = _macos_release_archive(binary)
+    digest = hashlib.sha256(archive).hexdigest()
+    monkeypatch.setattr(updater.sys, "platform", "darwin")
+    monkeypatch.setattr(updater.platform, "machine", lambda: "arm64")
+    monkeypatch.setattr(updater, "_release_asset_bytes", lambda *args, **kwargs: (archive, digest))
+
+    result = updater._install_macos_binary("0.4.0-beta.1", {
+        "channel": "macos_binary",
+        "install_root": str(root),
+        "release_channel": "beta",
+    })
+
+    assert result["distribution"] == "macos_binary"
+    assert result["verified_sha256"] == digest
+    assert executable.read_bytes() == binary
+    marker = json.loads((root / updater.INSTALLER_MARKER).read_text(encoding="utf-8"))
+    assert marker["channel"] == "macos_binary"
+    assert marker["release_tag"] == "v0.4.0-beta.1"
+
+
+def test_macos_binary_update_rejects_tampered_embedded_checksum(tmp_path, monkeypatch):
+    root = tmp_path / "macos"
+    root.mkdir()
+    executable = root / "axiom"
+    executable.write_bytes(b"old-macos-binary")
+    executable.chmod(0o755)
+    archive_stream = io.BytesIO()
+    with tarfile.open(fileobj=archive_stream, mode="w:gz") as archive:
+        for name, payload, mode in (
+            ("axiom", b"new-binary", 0o755),
+            ("axiom.sha256", b"0" * 64 + b"  axiom\n", 0o644),
+            ("README-macos.txt", b"README\n", 0o644),
+            ("install-axiom.command", b"#!/bin/bash\n", 0o755),
+        ):
+            info = tarfile.TarInfo(name)
+            info.mode = mode
+            info.size = len(payload)
+            archive.addfile(info, io.BytesIO(payload))
+    archive = archive_stream.getvalue()
+    monkeypatch.setattr(updater.sys, "platform", "darwin")
+    monkeypatch.setattr(updater.platform, "machine", lambda: "x86_64")
+    monkeypatch.setattr(updater, "_release_asset_bytes", lambda *args, **kwargs: (archive, hashlib.sha256(archive).hexdigest()))
+
+    with pytest.raises(updater.UpdateError, match="embedded.*SHA-256"):
+        updater._install_macos_binary("0.4.0", {
+            "channel": "macos_binary",
+            "install_root": str(root),
+        })
+    assert executable.read_bytes() == b"old-macos-binary"
+
+
+def test_deb_marker_is_detected_as_package_managed_and_not_auto_updated(tmp_path, monkeypatch):
+    root = tmp_path / "usr" / "lib" / "axiom-ai"
+    root.mkdir(parents=True)
+    executable = root / "AXIOM"
+    executable.write_bytes(b"debian-binary")
+    executable.chmod(0o755)
+    (root / updater.INSTALLER_MARKER).write_text(json.dumps({
+        "schema_version": 1,
+        "channel": "linux_deb",
+        "release_tag": "v0.3.0-beta.8",
+        "source_ref": "v0.3.0-beta.8",
+        "release_channel": "beta",
+    }), encoding="utf-8")
+    monkeypatch.setattr(updater.sys, "argv", [str(executable)])
+    monkeypatch.setattr(updater.sys, "executable", str(executable))
+    monkeypatch.setattr(updater.sys, "prefix", str(tmp_path / "system"))
+    monkeypatch.setattr(updater.sys, "base_prefix", str(tmp_path / "system"))
+    monkeypatch.setattr(updater.sys, "platform", "linux")
+
+    detected = updater.detect_installation()
+
+    assert detected["channel"] == "linux_deb"
+    assert detected["update_supported"] is False
+    status = updater.public_installation_info(detected)
+    assert status["label"] == "Debian/Ubuntu package (.deb)"
+
+
