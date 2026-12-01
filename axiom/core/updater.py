@@ -268,6 +268,7 @@ MAX_RELEASE_ARCHIVE_MEMBERS = 30_000
 MAX_RELEASE_UNPACKED_BYTES = 8 * 1024 * 1024 * 1024
 _INSTALL_CHANNELS = {
     "linux_onedir": "Linux standalone bundle",
+    "linux_singlefile": "Linux standalone executable",
     "linux_appimage": "Linux AppImage",
     "linux_deb": "Debian/Ubuntu package (.deb)",
     "windows_exe": "Windows standalone executable",
@@ -295,7 +296,7 @@ def _read_install_marker(marker: Path) -> dict[str, Any] | None:
         return None
     channel = payload.get("channel")
     if channel not in {
-        "linux_onedir", "linux_appimage", "linux_deb", "windows_exe",
+        "linux_onedir", "linux_singlefile", "linux_appimage", "linux_deb", "windows_exe",
         "windows_msi", "macos_binary", "python_venv_source", "source_checkout",
     }:
         return None
@@ -364,14 +365,14 @@ def _installer_marker_matches_root(root: Path, metadata: dict[str, Any]) -> bool
             executable = root / application_name
             info = executable.lstat()
             return stat.S_ISREG(info.st_mode) and bool(info.st_mode & 0o111)
-        if channel == "linux_onedir":
+        if channel in {"linux_onedir", "linux_singlefile"}:
             releases = root / "releases"
             current = root / "current"
             if releases.is_symlink() or not releases.is_dir() or not current.is_symlink():
                 return False
             resolved_releases = releases.resolve(strict=True)
             resolved_current = current.resolve(strict=True)
-            executable = resolved_current / "AXIOM"
+            executable = resolved_current / ("AXIOM" if channel == "linux_onedir" else "axiom")
             executable_info = executable.lstat()
             return (
                 resolved_current.is_dir()
@@ -660,8 +661,8 @@ def _write_install_marker(
     application_name: str | None = None,
 ) -> None:
     if channel not in {
-        "linux_onedir", "linux_appimage", "windows_exe", "windows_msi",
-        "linux_deb", "macos_binary", "python_venv_source",
+        "linux_onedir", "linux_singlefile", "linux_appimage", "windows_exe",
+        "windows_msi", "linux_deb", "macos_binary", "python_venv_source",
     } or not _INSTALL_TAG_RE.fullmatch(tag):
         raise UpdateError("Refusing to write invalid installer metadata.")
     if source_ref is not None and (
@@ -793,6 +794,94 @@ def _replace_single_binary(
         "activation": "atomic_file_swap",
     }
 
+
+def _install_linux_singlefile(version: str, installation: dict[str, Any]) -> dict[str, Any]:
+    """Update the versioned .elf companion installation without touching user data."""
+    tag = version if version.startswith("v") else f"v{version}"
+    root_value = installation.get("install_root")
+    if not isinstance(root_value, str) or not root_value:
+        raise UpdateError("Could not locate the managed AXIOM Linux single-file installation.")
+    root = Path(root_value)
+    if root.is_symlink() or not root.is_dir():
+        raise UpdateError("The managed AXIOM installation directory is not a safe directory.")
+    releases = root / "releases"
+    if releases.is_symlink() or not releases.is_dir():
+        raise UpdateError("The managed AXIOM releases directory is not a safe directory.")
+    current = root / "current"
+    previous_target: str | None = None
+    if current.is_symlink():
+        try:
+            resolved_current = current.resolve(strict=True)
+            if not resolved_current.is_dir() or resolved_current.parent != releases.resolve(strict=True):
+                raise UpdateError("The managed AXIOM current symlink must target a version directory inside releases.")
+            previous_target = os.readlink(current)
+        except UpdateError:
+            raise
+        except (OSError, RuntimeError):
+            raise UpdateError("The managed AXIOM current symlink does not resolve to a valid release directory.") from None
+    elif current.exists():
+        raise UpdateError("The managed AXIOM current path is not a symbolic link; refusing to replace it.")
+    new_release = releases / tag
+    if new_release.exists() or new_release.is_symlink():
+        raise UpdateError(f"AXIOM release directory already exists: {tag}. Remove it manually before retrying.")
+    asset_name = f"AXIOM-{tag}-linux-x64.elf"
+    payload, digest = _release_asset_bytes(tag, asset_name, max_bytes=MAX_RELEASE_ASSET_BYTES)
+    staging = Path(tempfile.mkdtemp(prefix=".axiom-update-", dir=root))
+    activated = False
+    try:
+        staged_release = staging / "release"
+        staged_release.mkdir()
+        executable = staged_release / "axiom"
+        flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
+        descriptor = os.open(executable, flags, 0o755)
+        with os.fdopen(descriptor, "wb") as stream:
+            stream.write(payload)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.chmod(executable, 0o755)
+        os.replace(staged_release, new_release)
+        next_link = root / f".current-{uuid.uuid4().hex}"
+        try:
+            os.symlink(str(new_release), next_link, target_is_directory=True)
+            os.replace(next_link, current)
+            activated = True
+        finally:
+            next_link.unlink(missing_ok=True)
+        _write_install_marker(
+            root,
+            channel="linux_singlefile",
+            tag=tag,
+            source_ref=tag,
+            release_channel=installation.get("release_channel"),
+        )
+    except (OSError, UpdateError) as exc:
+        if activated:
+            rollback_link = root / f".current-rollback-{uuid.uuid4().hex}"
+            try:
+                if previous_target is None:
+                    current.unlink(missing_ok=True)
+                else:
+                    os.symlink(previous_target, rollback_link, target_is_directory=True)
+                    os.replace(rollback_link, current)
+            except OSError:
+                raise UpdateError("The new single-file release was staged but rollback failed. Inspect the installation directory before retrying.") from None
+            finally:
+                rollback_link.unlink(missing_ok=True)
+        if new_release.exists() and current.resolve(strict=False) != new_release:
+            shutil.rmtree(new_release, ignore_errors=True)
+        if isinstance(exc, UpdateError):
+            raise
+        raise UpdateError(f"Could not activate the verified single-file release: {exc}.") from None
+    finally:
+        shutil.rmtree(staging, ignore_errors=True)
+    return {
+        "installed_version": tag.removeprefix("v"),
+        "distribution": "linux_singlefile",
+        "verified_sha256": digest,
+        "user_data_preserved": True,
+        "restart_required": True,
+        "activation": "atomic_symlink_swap",
+    }
 
 def _install_appimage(version: str, installation: dict[str, Any]) -> dict[str, Any]:
     tag = version if version.startswith("v") else f"v{version}"
@@ -1171,6 +1260,8 @@ def download_and_install_for_installation(
     channel = detected.get("channel")
     if channel == "linux_onedir":
         return _install_linux_bundle(version, detected)
+    if channel == "linux_singlefile":
+        return _install_linux_singlefile(version, detected)
     if channel == "linux_appimage":
         return _install_appimage(version, detected)
     if channel == "macos_binary":
