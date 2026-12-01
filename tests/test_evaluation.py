@@ -161,11 +161,11 @@ def test_slice_group_selection_is_deterministic_across_row_order():
 
 def test_evaluator_suppresses_small_groups_and_reports_disclosure_coverage():
     common_rows = [
-        b'{"prediction":"yes","reference":"yes","cohort":"common"}\\n'
+        b'{"prediction":"yes","reference":"yes","cohort":"common"}\n'
         for _ in range(5)
     ]
-    rare_row = b'{"prediction":"no","reference":"yes","cohort":"rare-private-label"}\\n'
-    unavailable_row = b'{"prediction":"yes","reference":"yes","cohort":null}\\n'
+    rare_row = b'{"prediction":"no","reference":"yes","cohort":"rare-private-label"}\n'
+    unavailable_row = b'{"prediction":"yes","reference":"yes","cohort":null}\n'
     payload = b"".join(common_rows) + rare_row + unavailable_row
 
     report = evaluate_jsonl_stream(
