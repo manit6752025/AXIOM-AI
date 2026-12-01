@@ -342,12 +342,20 @@ project once with `python -m pip install -e .`. Then use `axiom gui --help`
 instead of `python -m axiom.cli.main gui --help`.
 
 `axiom update` checks GitHub releases (beta includes published prereleases;
-stable excludes them). `--auto` / `--yes` downloads the matching PyPI
-`axiom-all` wheel, maps beta tags to canonical PEP 440 versions, verifies its PyPI SHA-256, wheel metadata, full RECORD hashes, and archive paths with AXIOM's non-executing artifact inspector, then installs it
-using the active Python interpreter. The updater only replaces the application
-distribution; it does not target model directories, workspaces, configuration,
-experiment history, account databases or browser storage. Restart AXIOM after
-installation. `--check` never installs.
+stable excludes them). The default follows the channel recorded by the installer.
+The updater detects the installation method and dispatches to the matching
+verified distribution: Linux onedir bundle, Windows executable, managed
+release-source virtual environment, or PyPI wheel for a normal Python package
+environment. Linux and Windows installers verify the published asset against
+`SHA256SUMS`; the Linux archive extractor rejects traversal, links and
+special files before atomically activating the new release. Windows stages the
+new executable and waits for AXIOM processes to exit before swapping it, with
+rollback if its version check fails. A source checkout or custom source ref is
+left untouched for a manual Git update. The updater targets only application
+files and installer metadata; it does not rewrite workspaces, model weights,
+datasets, account state or browser preferences. `--check` never installs.
+See [Software updates](Updates.md) for the supported channels and platform
+behaviour.
 
 `axiom gui --refresh` is for source checkouts. It runs `npm run lint` then
 `npm run build`. Existing Control Center tabs poll a no-cache build fingerprint
