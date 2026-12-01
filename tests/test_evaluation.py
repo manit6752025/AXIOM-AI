@@ -193,6 +193,8 @@ def test_evaluator_suppresses_small_groups_and_reports_disclosure_coverage():
         "unavailable_rows": 1,
         "reported_row_coverage": 5 / 7,
         "classified_row_coverage": 6 / 7,
+        "source_scan_complete": True,
+        "scope": "complete_file",
     }
     encoded = json.dumps(report)
     assert "rare-private-label" not in encoded
