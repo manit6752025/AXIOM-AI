@@ -1661,6 +1661,8 @@ export type WorkspaceEvaluationRun = {
         unavailable_rows: number;
         reported_row_coverage: number;
         classified_row_coverage: number;
+        source_scan_complete?: boolean;
+        scope?: "complete_file" | "bounded_scan";
       } | null;
       groups: Array<{
         id: string;
