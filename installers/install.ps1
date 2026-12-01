@@ -121,7 +121,7 @@ try {
         [IO.File]::WriteAllText($MarkerTemp, $InstallMetadata + [Environment]::NewLine, [Text.UTF8Encoding]::new($false))
         Move-Item -LiteralPath $MarkerTemp -Destination $MarkerPath -Force
         if ($HadPrevious -and (Test-Path -LiteralPath $Backup)) {
-            Remove-Item -LiteralPath $Backup -Force
+            Remove-Item -LiteralPath $Backup -Force -ErrorAction SilentlyContinue
         }
     } catch {
         if (Test-Path -LiteralPath $Destination) {

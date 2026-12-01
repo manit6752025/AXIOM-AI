@@ -347,6 +347,30 @@ def test_detect_installation_ignores_parent_marker_without_matching_install_layo
     assert detected["detection"] == "active_python_interpreter"
 
 
+def test_custom_source_marker_is_detected_but_never_auto_updated(tmp_path, monkeypatch):
+    root = tmp_path / "axiom"
+    python = root / "venv" / "bin" / "python"
+    python.parent.mkdir(parents=True)
+    python.write_text("", encoding="utf-8")
+    (root / updater.INSTALLER_MARKER).write_text(json.dumps({
+        "schema_version": 1,
+        "channel": "source_checkout",
+        "release_tag": "v0.3.0-beta.8",
+        "source_ref": "feature/custom-install",
+        "release_channel": "beta",
+    }), encoding="utf-8")
+    monkeypatch.setattr(updater.sys, "argv", [str(python)])
+    monkeypatch.setattr(updater.sys, "executable", str(python))
+    monkeypatch.setattr(updater.sys, "prefix", str(root / "venv"))
+    monkeypatch.setattr(updater.sys, "base_prefix", str(tmp_path / "base"))
+    monkeypatch.setattr(updater.sys, "platform", "linux")
+
+    detected = updater.detect_installation()
+    assert detected["channel"] == "source_checkout"
+    assert detected["source_ref"] == "feature/custom-install"
+    assert detected["update_supported"] is False
+
+
 def test_detect_installation_ignores_symlinked_metadata_marker(tmp_path, monkeypatch):
     root = tmp_path / "axiom"
     root.mkdir()
@@ -491,6 +515,12 @@ def test_windows_update_verifies_asset_and_stages_post_exit_rollback_script(tmp_
     assert "Move-Item -LiteralPath $backup -Destination $destination" in helper
     assert "AXIOM version check failed after update" in helper
     assert 'Get-Process -Name "AXIOM"' in helper
+    assert "markerBackedUp" in helper
+    assert "$markerPublished" in helper
+    assert "Move-Item -LiteralPath $markerBackup -Destination $marker" in helper
+    assert "markerBackedUp" in helper
+    assert "$markerPublished" in helper
+    assert "Move-Item -LiteralPath $markerBackup -Destination $marker" in helper
     assert spawned and spawned[0][0][0] == "powershell.exe"
 
 

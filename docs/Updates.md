@@ -66,9 +66,9 @@ manual source checkout.
 ```powershell
 irm https://raw.githubusercontent.com/manit6752025/AXIOM-AI/main/installers/install.ps1 | iex
 # Latest stable release:
-.\\install.ps1 -Channel stable
+.\install.ps1 -Channel stable
 # Or pin a release; a prerelease tag infers beta and a final tag infers stable:
-.\\install.ps1 -Tag v0.3.0-beta.8
+.\install.ps1 -Tag v0.3.0-beta.8
 ```
 
 The default is beta. An explicit `-Channel stable` selects the latest
