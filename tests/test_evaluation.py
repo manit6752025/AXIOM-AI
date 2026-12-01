@@ -232,6 +232,18 @@ def test_baseline_comparison_rejects_different_slice_disclosure_thresholds():
     assert error.value.reason == "evaluation_configuration_mismatch"
 
 
+def test_mcp_slice_policy_validates_minimum_group_size():
+    import pytest
+
+    from axiom.mcp.server import _validate_evaluation_slice_options
+
+    assert _validate_evaluation_slice_options("cohort", 20, 5, "prediction", "reference") == "cohort"
+    with pytest.raises(ValueError, match="Minimum evaluation slice samples"):
+        _validate_evaluation_slice_options("cohort", 20, 0, "prediction", "reference")
+    with pytest.raises(ValueError, match="Minimum evaluation slice samples"):
+        _validate_evaluation_slice_options(None, 20, 10_001, "prediction", "reference")
+
+
 def test_evaluator_rejects_unbounded_or_ambiguous_slice_configuration():
     payload = b'{"prediction":"a","reference":"a","group":"x"}\n'
     arguments = {
@@ -291,6 +303,15 @@ def test_evaluation_api_exposes_aggregate_only_slices(tmp_path, monkeypatch):
             "max_slices": 101,
         })
         assert invalid.status_code == 422
+
+        invalid_boolean_threshold = client.post("/api/evaluation/runs", json={
+            "path": "sliced.jsonl",
+            "prediction_field": "prediction",
+            "reference_field": "reference",
+            "slice_field": "cohort",
+            "min_slice_samples": True,
+        })
+        assert invalid_boolean_threshold.status_code == 422
 
 
 def test_evaluation_store_is_immutable_except_explicit_deletion(tmp_path):
