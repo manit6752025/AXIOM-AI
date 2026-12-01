@@ -133,7 +133,7 @@ def test_audit_preserves_the_four_repository_status_classes(tmp_path: Path, monk
         rows.append(f"- [R{number:03d} · {status}] Item {number}")
     report = audit_roadmap(_write_roadmap(tmp_path / "ROADMAP.md", rows))
     assert report["integrity"]["ok"] is True
-    assert report["counts"] == {"implemented": 29, "in_progress": 23, "planned": 88, "unknown": 0}
+    assert report["counts"] == {"implemented": 29, "in_progress": 23, "planned": 138, "unknown": 0}
 
 
 def test_roadmap_cli_emits_machine_readable_audit(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):

@@ -13,7 +13,7 @@ import tomllib
 from pathlib import Path
 from typing import Any
 
-ROADMAP_PATTERN = re.compile(r"^- \[(R\d{3}) · ([^\]]+)\]", re.MULTILINE)
+ROADMAP_PATTERN = re.compile(r"^- \[(R\d+) · ([^\]]+)\]", re.MULTILINE)
 VALID_STATUSES = {
     "Implemented; tests passing",
     "Implemented; publication gated",
@@ -70,6 +70,24 @@ def roadmap_issues(markdown: str) -> list[str]:
         issues.append("Unexpected roadmap IDs: " + ", ".join(unexpected))
     if unknown_statuses:
         issues.append("Unknown roadmap statuses: " + ", ".join(unknown_statuses))
+    return issues
+
+
+def roadmap_ui_issues(app_source: str, client_source: str) -> list[str]:
+    """Keep the roadmap GUI and typed API client aligned with declared scope."""
+    issues: list[str] = []
+    if "expected_items: number;" not in client_source:
+        issues.append("Roadmap API client must expose the declared expected_items count.")
+    if "report.integrity.expected_items" not in app_source:
+        issues.append("Roadmap GUI must display the API-declared expected_items count.")
+    if re.search(r"report\.total\}\s*/\s*\d+", app_source):
+        issues.append("Roadmap GUI must not hard-code a fixed scope denominator.")
+    if re.search(r"report\.counts\.implemented\s*===\s*\d+", app_source):
+        issues.append("Roadmap GUI must not colour implementation status using a fixed milestone.")
+    if re.search(r'title:\s*"\d+-item product roadmap"', app_source):
+        issues.append("Module Explorer must not describe the roadmap with a fixed item count.")
+    if 'roadmapAudit: () => requestJson<RoadmapAudit>("/api/diagnostics/roadmap")' not in client_source:
+        issues.append("Typed client must expose the diagnostics roadmap audit endpoint.")
     return issues
 
 
@@ -1396,6 +1414,7 @@ def inspect(root: Path) -> dict[str, Any]:
     failures.extend(page_registration_issues(app_source, "api-playground"))
     failures.extend(page_registration_issues(app_source, "agent-profiles"))
     failures.extend(module_catalog_issues(app_source))
+    failures.extend(roadmap_ui_issues(app_source, client))
 
     snapshot_core = (root / "axiom/datasets/snapshots.py").read_text(encoding="utf-8")
     snapshot_api = workspace_api = (root / "axiom/api/workspace.py").read_text(encoding="utf-8")
