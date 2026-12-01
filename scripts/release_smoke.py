@@ -91,6 +91,95 @@ def roadmap_ui_issues(app_source: str, client_source: str) -> list[str]:
     return issues
 
 
+def software_update_issues(
+    app_source: str,
+    client_source: str,
+    api_source: str,
+    updater_source: str,
+    cli_source: str,
+    bash_installer: str,
+    windows_installer: str,
+    e2e_source: str,
+    test_source: str,
+    docs_source: str,
+) -> list[str]:
+    """Check the installation-aware update flow across every supported surface."""
+    issues = page_registration_issues(app_source, "updates")
+    contracts = (
+        ("Control Center", app_source, (
+            "function SoftwareUpdatesPage",
+            "axiomApi.softwareUpdateStatus",
+            "axiomApi.applySoftwareUpdate",
+            'aria-label="AXIOM update channel"',
+            "MANUAL SOURCE UPDATE",
+        )),
+        ("typed API client", client_source, (
+            "export type SoftwareUpdateStatus",
+            "export type SoftwareUpdateInstallation",
+            "softwareUpdateStatus:",
+            "applySoftwareUpdate:",
+            "10 * 60_000",
+        )),
+        ("diagnostics API", api_source, (
+            '@router.get("/update")',
+            '@router.post("/update")',
+            "Explicit update confirmation is required.",
+            'release_channel=status["channel"]',
+        )),
+        ("updater", updater_source, (
+            "def detect_installation(",
+            "def get_update_status(",
+            "def download_and_install_for_installation(",
+            "def _install_linux_bundle(",
+            "def _install_windows_executable(",
+            "def _install_source_venv(",
+            "def _release_asset_bytes(",
+            "source_checkout",
+        )),
+        ("CLI", cli_source, (
+            '@app.command("update")',
+            "--check",
+            "--auto",
+            "download_and_install_for_installation",
+        )),
+        ("Bash installer", bash_installer, (
+            "write_install_marker",
+            "linux_onedir",
+            "python_venv_source",
+            "source_checkout",
+            "release_channel",
+            'SOURCE_REF="\${SOURCE_REF_OVERRIDE:-$TAG}"',
+        )),
+        ("Windows installer", windows_installer, (
+            'ValidateSet("beta", "stable")',
+            'channel = "windows_exe"',
+            "release_channel = $Channel",
+        )),
+        ("browser acceptance", e2e_source, (
+            "Software Updates detects the install source",
+            "Install v0.4.0-beta.1",
+            "MANUAL SOURCE UPDATE",
+        )),
+        ("Python regressions", test_source, (
+            "test_update_status_uses_installation_default",
+            "test_update_apply_requires_strict_explicit_confirmation",
+            "test_update_cli_check_uses_detected_channel",
+            "test_update_cli_refuses_automatic_source_checkout_mutation",
+        )),
+        ("update guide", docs_source, (
+            "axiom update --check",
+            "axiom update --auto",
+            "source checkout",
+            "SHA-256",
+        )),
+    )
+    for label, source, tokens in contracts:
+        for token in tokens:
+            if token not in source:
+                issues.append(f"{label} is missing the software update contract: {token}")
+    return issues
+
+
 def page_registration_issues(app_source: str, page_id: str) -> list[str]:
     """Check that a page is represented in the Page union, nav, metadata and switch."""
     checks = {
@@ -1381,7 +1470,7 @@ def inspect(root: Path) -> dict[str, Any]:
         "axiom/core/json_schema.py", "tests/test_json_schema.py", "tests/test_inference_structured_api.py", "docs/wiki/Structured-Output.md",
                 "axiom/api/server.py", "axiom/api/workspace.py", "axiom/datasets/snapshots.py", "axiom/api/workflows.py", "axiom/api/engine.py", "axiom/api/inference.py", "axiom/api/model_studio.py", "axiom/core/inference.py", "axiom/core/workflows.py", "axiom/core/ollama_service.py", "axiom/core/native_engine.py", "axiom/core/model_studio.py", "axiom/core/runtime_traces.py", "axiom/core/resource_telemetry.py", "axiom/models/compatibility.py", "axiom/api/diagnostics.py", "axiom/api/runtime_discovery.py", "axiom/api/agent_profiles.py", "axiom/core/runtime_discovery.py", "axiom/core/agent_profiles.py", "axiom/core/engine_fabric_profiles.py", "axiom/cli/agent_profiles.py", "axiom/cli/workflows.py", "axiom/cli/engine.py", "axiom/cli/model_studio.py", "scripts/release_smoke.py", "scripts/verify_package_artifacts.py", "tests/test_package_artifact_verification.py", "tests/test_persisted_schema_inventory.py",
         "tests/test_release_smoke.py", "tests/test_ollama_service.py", "tests/test_ollama_service_api.py", "tests/test_ollama_model_operations.py", "tests/test_cli_inference.py", "tests/test_axiom_engine.py", "tests/test_axiom_engine_api.py", "axiom/core/benchmark_profiles.py", "tests/test_benchmark_profiles.py", "tests/test_benchmark_profiles_api.py", "tests/test_axiom_engine_cli.py", "tests/test_native_engine.py", "tests/test_model_studio.py", "tests/test_engine_runtime_status.py", "tests/test_cli_model_studio_jobs.py", "e2e/axiom-engine.spec.ts", "e2e/helpers/auth.ts", "e2e/modules.spec.ts", "e2e/workflows.spec.ts", "e2e/evaluation.spec.ts",
-        "e2e/model-registry-filters.spec.ts", "e2e/ollama-service.spec.ts", "e2e/inference.spec.ts", "e2e/inference-benchmark.spec.ts", "e2e/runtime-traces.spec.ts", "e2e/telemetry-monitor.spec.ts", "e2e/dataset-snapshots.spec.ts", "e2e/axiom-engine.spec.ts", "tests/test_workspace_model_registry_filters.py", "tests/test_workflow_store_pagination.py", "tests/test_workflow_api_pagination.py", "tests/test_workflow_cli.py",
+        "e2e/software-updates.spec.ts", "tests/test_software_updates_api.py", "docs/Updates.md", "installers/install.sh", "installers/install.ps1", "axiom/core/updater.py", "tests/test_updater.py", "e2e/model-registry-filters.spec.ts", "e2e/ollama-service.spec.ts", "e2e/inference.spec.ts", "e2e/inference-benchmark.spec.ts", "e2e/runtime-traces.spec.ts", "e2e/telemetry-monitor.spec.ts", "e2e/dataset-snapshots.spec.ts", "e2e/axiom-engine.spec.ts", "tests/test_workspace_model_registry_filters.py", "tests/test_workflow_store_pagination.py", "tests/test_workflow_api_pagination.py", "tests/test_workflow_cli.py",
         "tests/test_model_compatibility.py", "tests/test_inference_benchmark.py", "tests/test_inference_benchmark_api.py", "tests/test_runtime_traces.py", "tests/test_runtime_traces_api.py", "tests/test_resource_telemetry.py", "tests/test_resource_telemetry_api.py", "tests/test_runtime_discovery.py", "tests/test_runtime_discovery_api.py", "tests/test_agent_profiles.py", "tests/test_agent_profiles_api.py", "tests/test_agent_profiles_cli.py", "tests/test_engine_fabric_profiles.py", "tests/test_engine_fabric_profiles_api.py", "tests/test_engine_fabric_profiles_cli.py", "e2e/api-playground.spec.ts", "e2e/runtime-connectors.spec.ts", "e2e/agent-profiles.spec.ts", "e2e/engine-fabric.spec.ts",
         "docs/Runtime-Discovery.md", "docs/Agent-Profiles.md", "docs/Api-Playground.md", "docs/Local-Inference.md", "docs/Inference-Benchmarking.md", "docs/Local-Engine.md", "docs/Engine-Fabric.md",
         "docs/wiki/Security-and-Privacy.md", "docs/Dataset-Snapshots.md", "docs/Packaging.md", "docs/Storage-Schemas-and-Migrations.md", "docs/DATA-RETENTION.md", ".github/workflows/quality-gates.yml", ".github/workflows/nightly-build.yml",
@@ -1415,6 +1504,21 @@ def inspect(root: Path) -> dict[str, Any]:
     failures.extend(page_registration_issues(app_source, "agent-profiles"))
     failures.extend(module_catalog_issues(app_source))
     failures.extend(roadmap_ui_issues(app_source, client))
+    update_api = (root / "axiom/api/diagnostics.py").read_text(encoding="utf-8")
+    update_core = (root / "axiom/core/updater.py").read_text(encoding="utf-8")
+    update_cli = (root / "axiom/cli/main.py").read_text(encoding="utf-8")
+    update_bash = (root / "installers/install.sh").read_text(encoding="utf-8")
+    update_windows = (root / "installers/install.ps1").read_text(encoding="utf-8")
+    update_e2e = (root / "e2e/software-updates.spec.ts").read_text(encoding="utf-8")
+    update_tests = (
+        (root / "tests/test_updater.py").read_text(encoding="utf-8")
+        + (root / "tests/test_software_updates_api.py").read_text(encoding="utf-8")
+    )
+    update_docs = (root / "docs/Updates.md").read_text(encoding="utf-8")
+    failures.extend(software_update_issues(
+        app_source, client, update_api, update_core, update_cli,
+        update_bash, update_windows, update_e2e, update_tests, update_docs,
+    ))
 
     snapshot_core = (root / "axiom/datasets/snapshots.py").read_text(encoding="utf-8")
     snapshot_api = workspace_api = (root / "axiom/api/workspace.py").read_text(encoding="utf-8")
