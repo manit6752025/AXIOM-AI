@@ -10,6 +10,7 @@ import hmac
 import io
 import json
 import os
+import platform
 import re
 import shutil
 import stat
@@ -267,7 +268,11 @@ MAX_RELEASE_ARCHIVE_MEMBERS = 30_000
 MAX_RELEASE_UNPACKED_BYTES = 8 * 1024 * 1024 * 1024
 _INSTALL_CHANNELS = {
     "linux_onedir": "Linux standalone bundle",
+    "linux_appimage": "Linux AppImage",
+    "linux_deb": "Debian/Ubuntu package (.deb)",
     "windows_exe": "Windows standalone executable",
+    "windows_msi": "Windows Installer (MSI)",
+    "macos_binary": "macOS standalone CLI",
     "python_venv_source": "Python virtual environment (release source)",
     "python_environment": "Python package environment",
     "source_checkout": "Pinned or local source checkout",
@@ -289,7 +294,10 @@ def _read_install_marker(marker: Path) -> dict[str, Any] | None:
     if not isinstance(payload, dict) or payload.get("schema_version") != 1:
         return None
     channel = payload.get("channel")
-    if channel not in {"linux_onedir", "windows_exe", "python_venv_source", "source_checkout"}:
+    if channel not in {
+        "linux_onedir", "linux_appimage", "linux_deb", "windows_exe",
+        "windows_msi", "macos_binary", "python_venv_source", "source_checkout",
+    }:
         return None
     tag = payload.get("release_tag")
     if not isinstance(tag, str) or not _INSTALL_TAG_RE.fullmatch(tag):
@@ -301,6 +309,15 @@ def _read_install_marker(marker: Path) -> dict[str, Any] | None:
         or ".." in source_ref.split("/")
     ):
         return None
+    application_name = payload.get("application_name")
+    if application_name is not None and (
+        not isinstance(application_name, str)
+        or not re.fullmatch(r"[A-Za-z0-9._-]{1,120}", application_name)
+        or application_name in {".", ".."}
+    ):
+        return None
+    if channel == "linux_appimage" and application_name is None:
+        return None
     release_channel = payload.get("release_channel")
     if release_channel not in {"beta", "stable"}:
         release_channel = "beta" if "-" in tag else "stable"
@@ -310,6 +327,7 @@ def _read_install_marker(marker: Path) -> dict[str, Any] | None:
         "release_tag": tag,
         "source_ref": source_ref,
         "release_channel": release_channel,
+        "application_name": application_name,
     }
 
 
@@ -354,10 +372,25 @@ def _installer_marker_matches_root(root: Path, metadata: dict[str, Any]) -> bool
                 and stat.S_ISREG(executable_info.st_mode)
                 and bool(executable_info.st_mode & 0o111)
             )
-        if channel == "windows_exe":
+        if channel in {"windows_exe", "windows_msi"}:
             executable = root / "AXIOM.exe"
             info = executable.lstat()
             return stat.S_ISREG(info.st_mode) and not stat.S_ISLNK(info.st_mode)
+        if channel == "linux_deb":
+            executable = root / "AXIOM"
+            info = executable.lstat()
+            return stat.S_ISREG(info.st_mode) and bool(info.st_mode & 0o111)
+        if channel == "macos_binary":
+            executable = root / "axiom"
+            info = executable.lstat()
+            return stat.S_ISREG(info.st_mode) and bool(info.st_mode & 0o111)
+        if channel == "linux_appimage":
+            application_name = metadata.get("application_name")
+            if not isinstance(application_name, str):
+                return False
+            executable = root / application_name
+            info = executable.lstat()
+            return stat.S_ISREG(info.st_mode) and bool(info.st_mode & 0o111)
         if channel in {"python_venv_source", "source_checkout"}:
             venv = root / "venv"
             if venv.is_symlink() or not venv.is_dir():
