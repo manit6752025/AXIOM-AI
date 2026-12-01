@@ -72,6 +72,39 @@ def test_roadmap_audit_accepts_a_190_item_declared_scope() -> None:
     assert release_smoke.roadmap_issues(markdown) == []
 
 
+def test_roadmap_audit_detects_out_of_range_ids() -> None:
+    markdown = (
+        "## Product roadmap — 1 scoped deliverable\\n"
+        "- [R001 · Planned] Valid item\\n"
+        "- [R1000 · Planned] Out-of-range item\\n"
+    )
+    issues = release_smoke.roadmap_issues(markdown)
+    assert any("Unexpected roadmap IDs: R1000" in issue for issue in issues)
+
+
+def test_roadmap_ui_contract_uses_the_api_declared_scope() -> None:
+    client = (
+        "expected_items: number; "
+        'roadmapAudit: () => requestJson<RoadmapAudit>("/api/diagnostics/roadmap")'
+    )
+    app = (
+        "report.total} / report.integrity.expected_items; "
+        "report.counts.implemented === report.integrity.expected_items; "
+        'title: "Product roadmap"'
+    )
+    assert release_smoke.roadmap_ui_issues(app, client) == []
+
+    fixed_count = app.replace("report.total} / report.integrity.expected_items", "report.total} / 190")
+    failures = release_smoke.roadmap_ui_issues(fixed_count, client)
+    assert any("fixed scope denominator" in issue for issue in failures)
+
+    fixed_milestone = app.replace(
+        "report.counts.implemented === report.integrity.expected_items",
+        "report.counts.implemented === 120",
+    )
+    failures = release_smoke.roadmap_ui_issues(fixed_milestone, client)
+    assert any("fixed milestone" in issue for issue in failures)
+
 def test_roadmap_audit_requires_a_scope_declaration() -> None:
     markdown = "\n".join(
         f"- [R{i:03d} · Planned] Requirement {i}."
