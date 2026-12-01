@@ -6140,7 +6140,7 @@ function SoftwareUpdatesPage({ onNotify }: { onNotify: (message: string, tone?: 
     </Surface>
     <Surface title="Safe update behaviour" eyebrow="WHAT CHANGES">
       <div className="event-list">
-        <div className="event-row"><span className="event-marker" /><div><b>Only the application distribution is replaced</b><small>The update follows this install type: verified release bundle, staged Windows executable, source-based virtual environment, or a verified Python wheel.</small></div></div>
+        <div className="event-row"><span className="event-marker" /><div><b>Only the application distribution is replaced</b><small>The update follows this install type: Linux onedir or single-file release, AppImage, macOS standalone binary, staged Windows executable, source-based virtual environment, or a verified Python wheel. Debian and MSI installs stay with their package managers.</small></div></div>
         <div className="event-row"><span className="event-marker" /><div><b>Your data remains in place</b><small>AXIOM does not replace workspaces, registered model weights, datasets, account settings, or browser-local preferences during an application update.</small></div></div>
         <div className="event-row"><span className="event-marker" /><div><b>Install is explicit</b><small>AXIOM checks release metadata on page load and only changes the installation after you select Install. Use <code>axiom update --check</code> or <code>axiom update --auto</code> in the terminal.</small></div></div>
       </div>
