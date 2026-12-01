@@ -414,8 +414,8 @@ const pageMeta: Record<
   },
   roadmap: {
     label: "Roadmap",
-    kicker: "DELIVERY STATUS / R001–R140",
-    description: "Read the source roadmap, inspect unchecked work, and verify the 140-item scope without guessing status.",
+    kicker: "DELIVERY STATUS / R001–R190",
+    description: "Read the source roadmap, inspect unchecked work, and verify the 190-item scope without guessing status.",
   },
   modules: {
     label: "Module Explorer",
@@ -3478,6 +3478,7 @@ function Evaluation({ onNotify }: { onNotify: (message: string, tone?: Tone) => 
   const [splitValue, setSplitValue] = useState("");
   const [sliceField, setSliceField] = useState("");
   const [maxSlices, setMaxSlices] = useState("20");
+  const [minSliceSamples, setMinSliceSamples] = useState("5");
   const [modelLabel, setModelLabel] = useState("");
   const [markBaseline, setMarkBaseline] = useState(false);
   const [baselineRunId, setBaselineRunId] = useState("");
@@ -3611,6 +3612,7 @@ function Evaluation({ onNotify }: { onNotify: (message: string, tone?: Tone) => 
         split_value: splitValue.trim() || undefined,
         slice_field: sliceField.trim() || undefined,
         max_slices: Number(maxSlices),
+        min_slice_samples: Number(minSliceSamples),
         model_label: modelLabel.trim() || undefined,
         experiment_id: evaluationExperimentId || undefined,
         baseline: markBaseline,
@@ -3693,6 +3695,7 @@ function Evaluation({ onNotify }: { onNotify: (message: string, tone?: Tone) => 
           <label className="field"><span className="field-label-row"><span>Selected split value</span></span><input value={splitValue} onChange={(event) => setSplitValue(event.target.value)} maxLength={160} placeholder="test" /></label>
           <label className="field"><span className="field-label-row"><span>Slice field (optional)</span></span><input aria-label="Evaluation slice field" value={sliceField} onChange={(event) => setSliceField(event.target.value)} maxLength={160} placeholder="cohort" /></label>
           <label className="field"><span className="field-label-row"><span>Maximum distinct slices</span></span><input aria-label="Maximum evaluation slices" type="number" min="1" max="100" step="1" value={maxSlices} onChange={(event) => setMaxSlices(event.target.value)} /></label>
+          <label className="field"><span className="field-label-row"><span>Minimum samples per visible slice</span></span><input aria-label="Minimum evaluation slice samples" type="number" min="1" max="10000" step="1" value={minSliceSamples} onChange={(event) => setMinSliceSamples(event.target.value)} /><small>Groups below this threshold are hidden; default 5.</small></label>
         </div>
         <div>
           <label className="field"><span className="field-label-row"><span>Model label (optional)</span></span><input value={modelLabel} onChange={(event) => setModelLabel(event.target.value)} maxLength={256} placeholder="candidate model" /></label>
@@ -3702,7 +3705,7 @@ function Evaluation({ onNotify }: { onNotify: (message: string, tone?: Tone) => 
           <label className="field"><span className="field-label-row"><span>Allowed score drop</span></span><input type="number" min="0" max="1" step="0.01" value={regressionTolerance} onChange={(event) => setRegressionTolerance(event.target.value)} /></label>
           <label className="checkbox-field"><input type="checkbox" checked={markBaseline} onChange={(event) => setMarkBaseline(event.target.checked)} /><span>Mark this immutable report as a baseline</span></label>
           <p className="quiet-note">Metrics use exact match, whitespace-normalized case-insensitive exact match, and micro token F1. Optional slices report aggregate metrics by a selected categorical field; category values are hashed and never shown or stored in the report. Slice IDs are pseudonymous, not encryption or a guarantee that low-entropy values cannot be guessed.</p>
-          <button type="button" className="button primary-button" onClick={() => void runOfflineEvaluation()} disabled={evaluationBusy || !datasetPath || !predictionField.trim() || !referenceField.trim() || Boolean(splitField.trim()) !== Boolean(splitValue.trim()) || (Boolean(sliceField.trim()) && (sliceField.trim() === predictionField.trim() || sliceField.trim() === referenceField.trim())) || !Number.isInteger(Number(maxSlices)) || Number(maxSlices) < 1 || Number(maxSlices) > 100}>{evaluationBusy ? "Scoring bounded dataset…" : "Run offline evaluation"}</button>
+          <button type="button" className="button primary-button" onClick={() => void runOfflineEvaluation()} disabled={evaluationBusy || !datasetPath || !predictionField.trim() || !referenceField.trim() || Boolean(splitField.trim()) !== Boolean(splitValue.trim()) || (Boolean(sliceField.trim()) && (sliceField.trim() === predictionField.trim() || sliceField.trim() === referenceField.trim())) || !Number.isInteger(Number(maxSlices)) || Number(maxSlices) < 1 || Number(maxSlices) > 100 || !Number.isInteger(Number(minSliceSamples)) || Number(minSliceSamples) < 1 || Number(minSliceSamples) > 10000}>{evaluationBusy ? "Scoring bounded dataset…" : "Run offline evaluation"}</button>
         </div>
       </div>
     </Surface>
