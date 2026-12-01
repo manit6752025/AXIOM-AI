@@ -360,7 +360,7 @@ test("exposes read-only diagnostics, roadmap, runtime-trace and security operati
       const url = new URL(input.toString());
       requests.push({ url, init });
       if (url.pathname === "/api/diagnostics/workspace") return jsonResponse({ status: "healthy", checks: [] });
-      if (url.pathname === "/api/diagnostics/roadmap") return jsonResponse({ status: "verified", deliverable_count: 140 });
+      if (url.pathname === "/api/diagnostics/roadmap") return jsonResponse({ status: "verified", deliverable_count: 190 });
       if (url.pathname === "/api/diagnostics/runtime-traces") return jsonResponse({ traces: [], total: 0 });
       if (url.pathname === "/api/security/audit") return jsonResponse({ schema_version: 1, checks: [] });
       if (url.pathname === "/api/security/sbom") return jsonResponse({ spdxVersion: "SPDX-2.3", packages: [] });
@@ -369,7 +369,7 @@ test("exposes read-only diagnostics, roadmap, runtime-trace and security operati
   });
 
   assert.equal((await client.workspaceDiagnostics()).status, "healthy");
-  assert.equal((await client.roadmapAudit()).deliverable_count, 140);
+  assert.equal((await client.roadmapAudit()).deliverable_count, 190);
   await client.runtimeTraces({ limit: 17, offset: 4, search: "engine" });
   assert.equal((await client.securityAudit()).schema_version, 1);
   assert.equal((await client.softwareBillOfMaterials()).spdxVersion, "SPDX-2.3");
