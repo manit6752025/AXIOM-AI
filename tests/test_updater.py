@@ -6,7 +6,9 @@ import csv
 import hashlib
 import io
 import json
+import tarfile
 import zipfile
+from pathlib import Path
 from types import SimpleNamespace
 from urllib.parse import urlsplit
 
