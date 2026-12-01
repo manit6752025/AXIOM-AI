@@ -2,7 +2,7 @@
 param(
     [string]$Tag,
     [ValidateSet("beta", "stable")]
-    [string]$Channel = "beta",
+    [string]$Channel,
     [string]$InstallDir = (Join-Path $env:LOCALAPPDATA "AXIOM"),
     [switch]$Force,
     [switch]$NoPathUpdate
@@ -26,6 +26,9 @@ try {
         Stop-Install "Install directory cannot be empty."
     }
     $InstallDir = [IO.Path]::GetFullPath($InstallDir)
+    if ([string]::IsNullOrWhiteSpace($Channel)) {
+        $Channel = if ($Tag -and $Tag -notmatch "-") { "stable" } else { "beta" }
+    }
 
     if (-not $Tag) {
         Write-Step "Looking up the latest published AXIOM release"
@@ -94,15 +97,45 @@ try {
     New-Item -ItemType Directory -Path $InstallDir -Force | Out-Null
     $Destination = Join-Path $InstallDir "AXIOM.exe"
     $Staged = Join-Path $InstallDir ("AXIOM.exe.new-" + [guid]::NewGuid().ToString("N"))
+    $Backup = Join-Path $InstallDir ("AXIOM.exe.previous-" + [guid]::NewGuid().ToString("N"))
+    $MarkerPath = Join-Path $InstallDir ".axiom-install.json"
+    $MarkerTemp = Join-Path $InstallDir (".axiom-install.json.tmp-" + [guid]::NewGuid().ToString("N"))
     Copy-Item -LiteralPath $DownloadPath -Destination $Staged
+    $HadPrevious = Test-Path -LiteralPath $Destination
     try {
-        if (Test-Path $Destination) {
-            Remove-Item -LiteralPath $Destination -Force
+        if ($HadPrevious) {
+            Move-Item -LiteralPath $Destination -Destination $Backup
         }
         Move-Item -LiteralPath $Staged -Destination $Destination
+        & $Destination --no-banner version
+        if ($LASTEXITCODE -ne 0) {
+            Stop-Install "The installed executable did not pass its version check."
+        }
+        $InstallMetadata = [ordered]@{
+            schema_version = 1
+            channel = "windows_exe"
+            release_tag = $Tag
+            source_ref = $Tag
+            release_channel = $Channel
+        } | ConvertTo-Json -Compress
+        [IO.File]::WriteAllText($MarkerTemp, $InstallMetadata + [Environment]::NewLine, [Text.UTF8Encoding]::new($false))
+        Move-Item -LiteralPath $MarkerTemp -Destination $MarkerPath -Force
+        if ($HadPrevious -and (Test-Path -LiteralPath $Backup)) {
+            Remove-Item -LiteralPath $Backup -Force
+        }
+    } catch {
+        if (Test-Path -LiteralPath $Destination) {
+            Remove-Item -LiteralPath $Destination -Force -ErrorAction SilentlyContinue
+        }
+        if ($HadPrevious -and (Test-Path -LiteralPath $Backup)) {
+            Move-Item -LiteralPath $Backup -Destination $Destination
+        }
+        throw
     } finally {
-        if (Test-Path $Staged) {
-            Remove-Item -LiteralPath $Staged -Force -ErrorAction SilentlyContinue
+        foreach ($TemporaryPath in @($Staged, $MarkerTemp)) {
+            if (Test-Path -LiteralPath $TemporaryPath) {
+                Remove-Item -LiteralPath $TemporaryPath -Force -ErrorAction SilentlyContinue
+            }
         }
     }
 
@@ -126,21 +159,7 @@ try {
     }
 
     Write-Step "Checking the installed executable"
-    & $Destination --no-banner version
-    if ($LASTEXITCODE -ne 0) {
-        Stop-Install "The executable was installed but its version check failed. Run it manually to diagnose."
-    }
     Write-Host ""
-    $MarkerPath = Join-Path $InstallDir ".axiom-install.json"
-    $InstallMetadata = [ordered]@{
-        schema_version = 1
-        channel = "windows_exe"
-        release_tag = $Tag
-        source_ref = $Tag
-        release_channel = $Channel
-    } | ConvertTo-Json -Compress
-    [IO.File]::WriteAllText($MarkerPath, $InstallMetadata + [Environment]::NewLine, [Text.UTF8Encoding]::new($false))
-
     Write-Host ("AXIOM " + $Tag + " installed successfully at " + $Destination) -ForegroundColor Green
     if ($NoPathUpdate) {
         Write-Host "PATH was not changed. Run the executable by its full path."
