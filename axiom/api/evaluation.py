@@ -43,6 +43,8 @@ class EvaluationRunInput(BaseModel):
     reference_field: str = Field(min_length=1, max_length=160)
     split_field: str | None = Field(default=None, max_length=160)
     split_value: str | None = Field(default=None, max_length=160)
+    slice_field: str | None = Field(default=None, max_length=160)
+    max_slices: int = Field(default=20, ge=1, le=100)
     name: str | None = Field(default=None, min_length=1, max_length=120)
     model_label: str | None = Field(default=None, max_length=256)
     experiment_id: str | None = Field(default=None, min_length=32, max_length=32, pattern=r"^[0-9a-f]{32}$")
@@ -60,6 +62,8 @@ class EvaluationRunInput(BaseModel):
             raise ValueError("Split field and selected split value must be supplied together.")
         if self.prediction_field == self.reference_field:
             raise ValueError("Prediction and reference fields must be different.")
+        if self.slice_field is not None and self.slice_field in {self.prediction_field, self.reference_field}:
+            raise ValueError("Slice field must be distinct from prediction and reference fields.")
         return self
 
 
@@ -79,6 +83,8 @@ def create_evaluation_run(request: EvaluationRunInput) -> dict[str, Any]:
                 reference_field=request.reference_field,
                 split_field=request.split_field,
                 split_value=request.split_value,
+                slice_field=request.slice_field,
+                max_slices=request.max_slices,
                 max_bytes=request.max_bytes,
                 max_rows=request.max_rows,
                 max_line_bytes=request.max_line_bytes,
